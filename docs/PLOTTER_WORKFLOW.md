@@ -36,7 +36,7 @@ python studio_server.py --open
 This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
 
 1. Connect the AxiDraw by USB and power, put the carriage at its starting corner, and secure the sheet. Open **Plot & export** and select A4 or A3. USB detection only lists devices; it does not move them. If several are connected, select the intended port.
-2. Open **Pen setup & speed**. Adjust the pen mounting and use **Raise pen / Lower pen** to check clearance and contact. Those two buttons physically move the pen holder.
+2. Use the visible **Control the pen** section. Click **Raise pen ↑** or **Lower pen ↓** to move only the pen holder. The **Raised height (%)** and **Lowered height (%)** fields set the targets; changing a field alone does not move it. Click its button to apply the new value. Adjust the pen mounting to check clearance and light contact. Drawing and travel speed are under **Drawing speed & setup**.
 3. For a first test, choose **Machine test · 20 mm square** under **Drawing to send**. It needs no photo and draws a square with diagonals 20–40 mm from the starting corner. For artwork, choose **Current drawing**. **Paper guides → Use in local plotter** selects a guide instead.
 4. Click **Estimate** for an offline simulation. Click **Send to AxiDraw** to save a fixed copy of the selected drawing and settings. Sending alone does not move hardware.
 5. Load the indicated pen and click **Pen loaded — start pass 1**. After that pass finishes, the program asks for the next pen and waits for you to start it. The pen list shows completed, current, and pending passes.

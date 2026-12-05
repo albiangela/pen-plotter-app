@@ -32,10 +32,27 @@ async def main():
                     await page.goto(f'http://127.0.0.1:{server.server_port}/')
                     await page.locator('.workflow [data-stage="plot"]').click()
                     await page.wait_for_function("document.querySelector('#local-status').textContent.includes('USB device detected')")
+                    # Pen controls are visible without expanding a details section.
+                    assert await page.locator('#local-raise').is_visible()
+                    assert await page.locator('#local-lower').is_visible()
+                    await page.locator('#local-pen-up').fill('65')
+                    await page.locator('#local-pen-down').fill('25')
+                    await page.locator('#local-raise').click()
+                    await page.wait_for_function("!document.querySelector('#local-raise').disabled")
+                    assert factory.drivers[-1].options.manual_cmd == 'raise_pen'
+                    assert factory.drivers[-1].options.pen_pos_up == 65
+                    await page.locator('#local-lower').click()
+                    await page.wait_for_function("!document.querySelector('#local-lower').disabled")
+                    assert factory.drivers[-1].options.manual_cmd == 'lower_pen'
+                    assert factory.drivers[-1].options.pen_pos_down == 25
+                    assert studio.current is None
+                    assert all(d.options.mode == 'manual' for d in factory.drivers)
+                    await page.screenshot(path=str(artifacts/'pen-controls.png'))
+                    before_estimate = len(factory.drivers)
                     await page.locator('#local-source').select_option('test')
                     await page.locator('#local-estimate').click()
                     await page.wait_for_function("document.querySelector('#local-estimation').textContent.includes('Last estimate')")
-                    assert all(d.options.preview for d in factory.drivers)
+                    assert all(d.options.preview for d in factory.drivers[before_estimate:])
                     before = len(factory.drivers)
                     await page.locator('#local-send').click()
                     await page.locator('#local-start').wait_for(state='visible')
