@@ -232,6 +232,22 @@ class StudioTests(unittest.TestCase):
             self.studio.run_pass('stale-job-id', pass_index=0)
         self.assertEqual(self.factory.drivers, [])
 
+    def test_artwork_is_a_motionless_snapshot_of_the_frozen_job(self):
+        data = plan()
+        self.studio.prepare(data)
+        identifier = self.studio.current['id']
+        before = self.studio.state()
+        artwork = self.studio.artwork(identifier)
+        self.assertEqual(artwork['passes'][0]['svg'], SVG)
+        self.assertEqual(artwork['machine']['port'], 'fake-usb')
+        artwork['passes'][0]['svg'] = 'edited'
+        artwork['machine']['distance_scale'] = 2
+        self.assertEqual(self.studio.artwork(identifier)['passes'][0]['svg'], SVG)
+        self.assertEqual(before, self.studio.state())
+        with self.assertRaises(RuntimeError):
+            self.studio.artwork('stale-id')
+        self.assertEqual(self.factory.drivers, [])
+
     def test_distance_calibration_is_saved_per_device_without_motion_and_frozen_per_job(self):
         data = plan()
         data['machine']['distance_scale'] = 1.25
@@ -327,6 +343,13 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.factory.drivers, [])
         self.assertEqual(self.request('POST','/api/prepare',json.dumps(plan()),valid)[0],200)
         self.assertEqual(self.factory.drivers, [])  # Sending a plan is not starting it.
+        body=json.dumps(dict(id=self.studio.current['id']))
+        for bad in ({}, {**valid,'Origin':'https://attacker.test'}, {**valid,'X-Photo-Ink-Token':'wrong'}):
+            self.assertEqual(self.request('POST','/api/artwork',body,bad)[0],403)
+        code,content,_=self.request('POST','/api/artwork',body,valid)
+        self.assertEqual(code,200)
+        self.assertEqual(json.loads(content)['passes'][0]['svg'],SVG)
+        self.assertEqual(self.factory.drivers, [])
 
 
 if __name__ == '__main__':

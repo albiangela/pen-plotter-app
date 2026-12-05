@@ -52,6 +52,10 @@ The queue and per-pass jobs are private files under `~/.photo-ink/`. A normal pa
 
 ## Prepare a page
 
+For a second layer over an existing plot, open **Select lines → Load saved local job**. Choose its source pen pass if it has several, then click individual lines to toggle them. Highlighted lines are included; faded lines are omitted. Use zoom to separate dense paths, Shift-click to add a range in SVG order, or enter first/last line numbers. Each line is a complete SVG path or mark, including dots.
+
+Choose the second ink, click **Use in local plotter**, then **Estimate → Send to AxiDraw → Start pass**. Load the matching physical pen. Keep the paper and machine home position fixed: the new SVG keeps the full original page, coordinates, and transforms. Saved-job selections also retain the original model, USB port, and distance calibration. Selection never changes the original queued drawing. An active first job must finish before the second is sent. The selector can also load the current preview or an exported Photo / Ink SVG; for these sources, use the same machine calibration as the first pass. Refreshing clears an unsent selection; reload the saved job to select again. Imported SVGs must use simple self-contained geometry, without styles, clipping, or linked content.
+
 1. In **Photo**, choose your image and paper. Keep **A4** for the A4 machine; the A3 can also use smaller pages.
 2. In **Draw**, choose a style and tune it. **Ink & color layers** sets visible pen passes.
 3. In **Plot & export**, select the intended AxiDraw model and review the pass list and page dimensions.

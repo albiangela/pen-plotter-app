@@ -134,6 +134,15 @@ class Studio:
         if self.busy:
             raise RuntimeError('The AxiDraw helper is busy. Wait or pause the current pass.')
 
+    def artwork(self, queue_id):
+        """Return the frozen source geometry without opening a device or altering the job."""
+        with self.lock:
+            if not self.current or self.current['id'] != queue_id:
+                raise RuntimeError('This job is no longer current. Refresh and load it again.')
+            return json.loads(json.dumps(dict(id=self.current['id'], title=self.current['title'],
+                machine=self.current['machine'], passes=[{key: item[key] for key in ('name', 'color', 'svg')}
+                                                        for item in self.current['passes']])))
+
     def _resolve_device(self, machine):
         info = self.devices()
         if not info['driver']:
@@ -357,7 +366,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Expected a JSON object.')
             action = urlsplit(self.path).path
             studio = self.server.studio
-            if action == '/api/estimate':
+            if action == '/api/artwork':
+                return self.reply(200, studio.artwork(data.get('id')))
+            elif action == '/api/estimate':
                 studio.estimate(data)
             elif action == '/api/prepare':
                 studio.prepare(data)

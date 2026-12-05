@@ -13,7 +13,7 @@ export function splitPenSvg(svg, name) {
 }
 
 export function setupLocalPlotter({getDrawing,setStage}) {
-  let state, token, sending=false, guide, textDrawing, timer, error='', calibrationKey=null, distanceKey=null;
+  let state, token, sending=false, guide, textDrawing, selectionDrawing, timer, error='', calibrationKey=null, distanceKey=null;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('local-setup').hidden = local;
   $('local-controls').hidden = !local;
@@ -56,10 +56,16 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-pen-note').textContent=saved ? `Remembered positions: up ${up}%, down ${down}%. Changing or swapping settings does not move the pen.` : 'If the buttons move in the opposite direction, swap the two positions, then click Raise pen to test. Swapping settings does not move the pen.';
   }
   function readySource() {
+    if ($('local-source').value === 'selection') return Boolean(selectionDrawing);
     if ($('local-source').value === 'text') return Boolean(textDrawing);
     return $('local-source').value === 'test' || ($('local-source').value === 'guide' ? Boolean(guide) : Boolean(getDrawing()));
   }
   function payload() {
+    if ($('local-source').value === 'selection') {
+      if (!selectionDrawing) throw new Error('Open Select lines and use the updated selection in the local plotter.');
+      const original=selectionDrawing.machine;
+      return {...selectionDrawing,machine:{...machine(),...(original ? {model:original.model,port:original.port,distance_scale:original.distance_scale ?? 1} : {})}};
+    }
     if ($('local-source').value === 'text') {
       if (!textDrawing) throw new Error('Open Write text and use the updated text in the local plotter.');
       return {...textDrawing,machine:machine()};
@@ -72,10 +78,13 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   }
   function paint() {
     const job=state?.current, busy=sending || state?.busy, active=job && activeStates.includes(job.status);
+    const alignment=$('local-source').value==='selection' ? selectionDrawing?.machine : null;
     const usb=Boolean(state?.driver && state.ports.length);
     document.body.dataset.plotSource=local ? $('local-source').value : 'drawing';
     $('local-text-note').hidden=$('local-source').value!=='text';
     $('local-text-note').textContent=textDrawing ? textDrawing.summary : 'Text settings changed. Open Write text and click Use in local plotter again.';
+    $('local-selection-note').hidden=$('local-source').value!=='selection';
+    $('local-selection-note').textContent=selectionDrawing ? `${selectionDrawing.summary}. Load the matching pen and keep the paper fixed.` : 'Selection changed. Open Select lines and click Use in local plotter again.';
     $('local-status').textContent = !local ? 'Use the local studio to control an AxiDraw.' : !state ? 'Connecting to the local helper…' : !state.driver ? 'Install the AxiDraw driver to enable plotting.' : usb ? `Local helper ready · ${state.ports.length} USB ${state.ports.length === 1 ? 'device' : 'devices'} detected` : 'Local helper ready · Connect your AxiDraw by USB and power it on.';
     $('local-error').textContent = error || state?.error || '';
     $('local-error').hidden = !$('local-error').textContent;
@@ -90,7 +99,10 @@ export function setupLocalPlotter({getDrawing,setStage}) {
       }
     }
     for (const id of ['local-port','local-speed-down','local-speed-up','local-pen-up','local-pen-down','local-distance-scale','local-source']) $(id).disabled=Boolean(busy || active);
-    $('machine-model').disabled=Boolean(busy || active);
+    $('machine-model').disabled=Boolean(busy || active || alignment);
+    if (alignment) {
+      $('local-port').disabled=$('local-distance-scale').disabled=true;
+    }
     if (active) {
       calibrationKey=null;
       distanceKey=null;
@@ -98,17 +110,22 @@ export function setupLocalPlotter({getDrawing,setStage}) {
       $('local-port').value=job.machine.port || '';
       for (const [id,key] of [['local-speed-down','speed_pendown'],['local-speed-up','speed_penup'],['local-pen-up','pen_pos_up'],['local-pen-down','pen_pos_down']]) $(id).value=job.machine[key];
       $('local-distance-scale').value=Number(((job.machine.distance_scale ?? 1)*100).toFixed(2));
+    } else if (alignment) {
+      $('machine-model').value=alignment.model;
+      $('local-port').value=alignment.port || '';
+      $('local-distance-scale').value=Number(((alignment.distance_scale ?? 1)*100).toFixed(2));
     } else if (!busy) {restoreHeights();restoreDistance();}
     const scale=machine().distance_scale, savedScale=state?.distance_scales?.[selectedPort()] ?? 1;
-    const unsavedScale=Math.abs(scale-savedScale)>0.000001 || !Number.isFinite(scale);
-    $('local-save-scale').disabled=Boolean(!usb || busy || active || !Number.isFinite(scale) || scale<.5 || scale>2);
-    $('local-scale-note').textContent=active ? `This job uses ${$('local-distance-scale').value}% distance calibration. Settings are fixed until it finishes or is cleared.` : unsavedScale ? 'Save this calibration before estimating or sending a new job.' : `Saved distance calibration: ${Number((savedScale*100).toFixed(2))}%. SVG page dimensions stay unchanged.`;
+    const unsavedScale=!alignment && (Math.abs(scale-savedScale)>0.000001 || !Number.isFinite(scale));
+    $('local-save-scale').disabled=Boolean(!usb || busy || active || alignment || !Number.isFinite(scale) || scale<.5 || scale>2);
+    $('local-scale-note').textContent=active ? `This job uses ${$('local-distance-scale').value}% distance calibration. Settings are fixed until it finishes or is cleared.` : alignment ? `Selected lines keep the original job's model, USB device, and ${$('local-distance-scale').value}% distance calibration for alignment.` : unsavedScale ? 'Save this calibration before estimating or sending a new job.' : `Saved distance calibration: ${Number((savedScale*100).toFixed(2))}%. SVG page dimensions stay unchanged.`;
     $('local-swap-pen').disabled=Boolean(busy || active);
     $('local-estimate').disabled=Boolean(!state?.driver || busy || active || unsavedScale || !readySource());
     $('local-send').disabled=Boolean(!usb || busy || active || unsavedScale || !readySource());
     $('local-raise').disabled=$('local-lower').disabled=Boolean(!usb || busy || active);
     $('placement-send').disabled=Boolean(!usb || busy || active);
     $('text-send').disabled=Boolean(!usb || busy || active || $('text-send').dataset.valid!=='true');
+    $('selection-use').disabled=Boolean(!usb || busy || active || $('selection-use').dataset.valid!=='true');
     $('local-job').hidden=!job;
     $('drawing-timer').hidden=!job;
     if (job) {
@@ -195,7 +212,25 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   for (const id of ['machine-model','local-port','local-speed-down','local-speed-up']) $(id).addEventListener('change',paint);
   paint();
   if (local) refresh();
-  return {drawingChanged:paint,textChanged(){textDrawing=null;paint();},useText(drawing){
+  return {drawingChanged:paint,selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(){
+    if (!local || !token || !state?.current) throw new Error('No saved local job is available. Load the preview or open an exported SVG.');
+    const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id})});
+    const result=await response.json();
+    if (!response.ok) throw new Error(response.status===404 ? 'Restart the local helper after the current job finishes to load saved artwork, or open its exported SVG.' : result.error);
+    return result;
+  },useSelection(drawing){
+    if (sending || state?.busy || (state?.current && activeStates.includes(state.current.status))) throw new Error('Finish the current job before preparing the selected lines.');
+    selectionDrawing=drawing;
+    if (drawing.machine) {
+      const m=drawing.machine;
+      $('machine-model').value=m.model;$('local-port').value=m.port || '';
+      for (const [id,key] of [['local-speed-down','speed_pendown'],['local-speed-up','speed_penup'],['local-pen-up','pen_pos_up'],['local-pen-down','pen_pos_down']]) $(id).value=m[key];
+      $('local-distance-scale').value=(m.distance_scale ?? 1)*100;
+    }
+    $('local-source').querySelector('[value="selection"]').hidden=false;
+    $('local-source').value='selection';$('local-test-note').hidden=true;
+    setStage('plot');paint();$('local-panel').scrollIntoView({block:'start'});
+  },textChanged(){textDrawing=null;paint();},useText(drawing){
     textDrawing={title:`Text · ${drawing.fontLabel}`,summary:`${drawing.fontLabel} · ${drawing.lines.length} lines · ${drawing.width} × ${drawing.height} mm · ${drawing.letterHeight} mm capitals`,
       passes:[{name:'Text pen',color:drawing.color,svg:drawing.svg}]};
     $('machine-model').value=drawing.model;

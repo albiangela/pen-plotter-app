@@ -32,6 +32,7 @@ jobs:
           node --check web/dist/engine.js
           node --check web/dist/local-plotter.js
           node --check web/dist/text-writer.js
+          node --check web/dist/line-selector.js
           node --test web/test_*.mjs
           cmp photoplot.py web/dist/photoplot.py
       - uses: actions/configure-pages@v5

@@ -9,7 +9,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✳</span> Photo / Ink <span class="brand-tag">PLOTTER STUDIO</span></a>
-    <nav aria-label="Application"><label class="menu-button" for="photo-input">Open photo</label><button id="text-open">Write text</button><button id="placement-open">Paper guides</button><button id="help-open">Help</button><a href="./plotter-guide.html">AxiDraw guide</a><a id="repo-link" hidden>GitHub</a><button id="share">Share</button></nav>
+    <nav aria-label="Application"><label class="menu-button" for="photo-input">Open photo</label><button id="text-open">Write text</button><button id="selection-open">Select lines</button><button id="placement-open">Paper guides</button><button id="help-open">Help</button><a href="./plotter-guide.html">AxiDraw guide</a><a id="repo-link" hidden>GitHub</a><button id="share">Share</button></nav>
     <span class="privacy-label">Photos stay on your device</span>
   </header>
   <nav class="workflow" aria-label="Workflow"><button data-stage="source" class="selected" aria-pressed="true"><span>1</span> Photo</button><button data-stage="generate" aria-pressed="false"><span>2</span> Draw</button><button data-stage="plot" aria-pressed="false"><span>3</span> Plot & export</button><span class="workflow-note" id="workflow-note">Choose a photo and set up your page.</span></nav>
@@ -49,9 +49,10 @@
             <p class="hint" id="local-scale-note" aria-live="polite">100% uses the standard AxiDraw calibration.</p>
             <p class="hint">If a 100 mm ruler measures 80 mm at 100%, use 125%. This adjusts both axes. Saving sends no movement. Start a new 20 mm test square and measure both sides before a full drawing.</p>
           </div>
-          <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option><option value="text" hidden>Prepared text</option></select></label>
+          <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option><option value="text" hidden>Prepared text</option><option value="selection" hidden>Selected lines · second layer</option></select></label>
           <p class="hint" id="local-test-note" hidden>The test draws a 20 × 20 mm square with diagonals, 20 mm from the starting corner. Use scrap paper. No photo is needed.</p>
           <p class="hint" id="local-text-note" hidden></p>
+          <p class="hint" id="local-selection-note" hidden></p>
           <div class="local-buttons"><button id="local-estimate" disabled>Estimate</button><button class="primary" id="local-send" disabled>Send to AxiDraw</button></div>
           <p class="hint" id="local-estimation"></p>
           <div id="local-job" class="local-job" hidden><h3 id="local-job-title"></h3><p id="local-job-status" role="status" aria-live="polite"></p>
@@ -143,6 +144,25 @@
     <p class="hint">All sizes share the home corner; place the long edge along the machine’s long axis. Keep the backing sheet and machine fixed. Use the same paper size for your artwork. Portrait artwork rotates automatically in the local helper.</p>
     <p class="hint">Outlines are 0.1 mm inside each paper edge to stay within travel. Align to the outer edge of a fine 0.2 mm line. Plot at original size; do not resize or fit to page. The ruler works with text labels off. Measure between the centers of its two end ticks; use 100 mm for a more precise scale check.</p>
     <div class="local-buttons"><button class="primary" id="placement-download">Download guide SVG</button><button id="placement-send" disabled>Use in local plotter</button></div><p class="hint">Estimate this SVG first with the selected machine, then plot it with one pen on your backing sheet.</p>
+  </dialog>
+  <dialog id="selection-dialog" aria-labelledby="selection-title">
+    <div class="dialog-heading"><div><h2 id="selection-title">Select lines for another layer</h2><p class="hint">Click a line to select it; click again to remove it. Only highlighted lines will be plotted.</p></div><button class="icon-button" id="selection-close" aria-label="Close line selector">×</button></div>
+    <div class="selection-layout"><div class="selection-controls">
+      <div class="local-buttons"><button id="selection-load-preview">Load current preview</button><button id="selection-load-job">Load saved local job</button></div>
+      <label class="field">Or open an exported SVG<input id="selection-file" type="file" accept=".svg,image/svg+xml"></label>
+      <p class="hint" id="selection-source-name">No drawing loaded.</p>
+      <label class="field" id="selection-pass-field" hidden>Source pen pass<select id="selection-pass"></select></label>
+      <div class="field-pair"><label class="field">Second-layer ink<input id="selection-color" type="color" value="#c0392b"></label><label class="field">Preview zoom<select id="selection-zoom"><option value="1">Fit</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option></select></label></div>
+      <div class="local-buttons"><button id="selection-all" disabled>Select all</button><button id="selection-none" disabled>Clear selection</button></div>
+      <details class="command-details"><summary>Select a range of lines</summary><p class="hint">Hover over a line to see its number. Shift-click selects a range from your previous click, in SVG order. Each line is a complete pen path.</p>
+        <div class="field-pair"><label class="field">First line<input id="selection-first" type="number" min="1" step="1" value="1" disabled></label><label class="field">Last line<input id="selection-last" type="number" min="1" step="1" value="1" disabled></label></div><button id="selection-range" disabled>Add range to selection</button>
+      </details>
+      <p class="hint" id="selection-summary" role="status" aria-live="polite">Load a drawing to select its lines.</p>
+      <p class="local-error" id="selection-error" role="alert" hidden></p>
+      <div class="local-buttons"><button class="primary" id="selection-download" disabled>Download selected SVG</button><button id="selection-use" data-valid="false" disabled>Use in local plotter</button></div>
+      <p class="hint" id="selection-alignment">Page size and line positions stay unchanged.</p>
+      <p class="hint">Load the physical pen matching your second-layer ink. Use in local plotter prepares the selection for Estimate → Send → Start pass. Finish the first job before sending this layer. Selection itself never moves the machine.</p>
+    </div><div class="selection-canvas"><p class="hint" id="selection-hover">Click the lines you want to draw again.</p><div id="selection-viewport"><div id="selection-preview" aria-label="Interactive line selection"></div></div></div></div>
   </dialog>
   <dialog id="text-dialog" aria-labelledby="text-title">
     <div class="dialog-heading"><div><h2 id="text-title">Write text</h2><p class="hint">Lettering and handwriting made from pen paths. No photo needed.</p></div><button class="icon-button" id="text-close" aria-label="Close text writer">×</button></div>
