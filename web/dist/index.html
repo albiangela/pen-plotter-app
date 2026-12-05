@@ -20,6 +20,7 @@
       <div class="preview-stage" id="preview-stage"><div class="page-wrap" id="page-wrap"><div class="paper" id="paper-preview"><p class="empty-preview" id="empty-preview">Choose a photo to begin.</p><img id="drawing-image" alt="Your drawing" hidden><img id="photo-image" alt="Your original photo" hidden></div></div></div>
       <div class="canvas-caption"><span id="canvas-label">YOUR DRAWING</span><span id="canvas-badge">Choose a photo</span></div>
       <div class="drawing-info"><span id="drawing-stats">Nine drawing styles. One sheet of paper.</span><div id="layer-legend" class="layer-legend"></div></div>
+      <div id="drawing-timer" class="drawing-timer" hidden><span id="drawing-timer-title"></span><div class="timer-values" role="timer" aria-live="off" aria-label="Drawing time"><div><span>Elapsed</span><strong id="drawing-elapsed">—</strong></div><div><span>Est. remaining</span><strong id="drawing-remaining">—</strong></div></div></div>
       <section class="comparison" id="comparison" hidden><div class="section-heading"><h2>Pinned comparison</h2><button id="clear-pin">Close</button></div><img id="pinned-image" alt="Pinned drawing"><p id="pinned-label"></p></section>
     </section>
     <aside class="controls" aria-label="Drawing controls"><div class="inspector-heading"><h1 id="inspector-title">Photo & page</h1><span>INSPECTOR</span></div>
@@ -53,7 +54,10 @@
           <p class="hint" id="local-text-note" hidden></p>
           <div class="local-buttons"><button id="local-estimate" disabled>Estimate</button><button class="primary" id="local-send" disabled>Send to AxiDraw</button></div>
           <p class="hint" id="local-estimation"></p>
-          <div id="local-job" class="local-job" hidden><h3 id="local-job-title"></h3><p id="local-job-status" role="status" aria-live="polite"></p><ol id="local-job-passes"></ol><div class="local-buttons"><button class="primary" id="local-start">Pen loaded — start pass 1</button><button id="local-pause">Pause</button><button id="local-resume">Resume this pen</button><button id="local-home">Return home</button><button id="local-clear">Clear job</button></div><p class="hint">Start and Resume move the machine. Pause waits for the driver to stop; the physical pause button is also available. Keep the sheet fixed between colors.</p></div>
+          <div id="local-job" class="local-job" hidden><h3 id="local-job-title"></h3><p id="local-job-status" role="status" aria-live="polite"></p>
+            <div class="timer-values" role="timer" aria-live="off" aria-label="Job plotting time"><div><span>Elapsed plotting</span><strong id="local-elapsed">—</strong></div><div><span>Est. remaining</span><strong id="local-remaining">—</strong></div></div>
+            <p id="local-pass-time" class="hint" hidden></p><p id="local-timer-note" class="hint"></p>
+            <ol id="local-job-passes"></ol><div class="local-buttons"><button class="primary" id="local-start">Pen loaded — start pass 1</button><button id="local-pause">Pause</button><button id="local-resume">Resume this pen</button><button id="local-home">Return home</button><button id="local-clear">Clear job</button></div><p class="hint">Start and Resume move the machine. Pause waits for the driver to stop; the physical pause button is also available. Keep the sheet fixed between colors.</p></div>
         </div>
         <p id="local-error" class="local-error" role="alert" hidden></p>
       </section>
@@ -63,7 +67,7 @@
         <div class="plot-metrics"><div><span>Marks</span><strong id="plan-marks">—</strong></div><div><span>Pen passes</span><strong id="plan-passes">—</strong></div><div><span>Draw distance</span><strong id="plan-draw">—</strong></div><div><span>Travel between marks</span><strong id="plan-travel">—</strong></div></div>
         <ol class="pen-passes" id="pen-passes"></ol>
         <p class="hint" id="combined-note" hidden>The combined SVG draws every color with the installed pen. Use the individual SVG buttons or the numbered layers in All files for pen changes.</p>
-        <details class="command-details"><summary>When to change the pen</summary><p class="hint">Download All files and unzip it. PEN_ORDER.txt lists each pen and file. With the local helper installed and your pen calibrated, plot one layer at a time:</p><pre id="pen-command">python axidraw_job.py plot layers/01_ink.svg --model A4</pre><p class="hint">Wait for <code>status: completed</code> and the raised pen to stop. Change pens without shifting the sheet or carriage, then run the next numbered file. If paused, resume the same job before advancing. There is no timer or automatic color detection.</p></details>
+        <details class="command-details"><summary>When to change the pen</summary><p class="hint">Download All files and unzip it. PEN_ORDER.txt lists each pen and file. With the local helper installed and your pen calibrated, plot one layer at a time:</p><pre id="pen-command">python axidraw_job.py plot layers/01_ink.svg --model A4</pre><p class="hint">Wait for <code>status: completed</code> and the raised pen to stop. Change pens without shifting the sheet or carriage, then run the next numbered file. If paused, resume the same job before advancing. The local studio timer is approximate; wait for its pen-change prompt before changing colors.</p></details>
 
         <p class="hint" id="machine-fit">Choose the machine you will use.</p>
         <p class="hint">The local studio sends these passes through USB. You can also download them for another plotting program.</p>

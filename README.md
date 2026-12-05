@@ -10,7 +10,7 @@ The studio has a dark workspace, a large paper preview, and **Photo → Draw →
 - Single ink, separate subject/background colors, or two to four tone layers, with individual colors and visibility.
 - SVG and PNG downloads, plus a ZIP containing the drawing, settings, and registered SVGs for separate color passes.
 - Repeatable seeds, presets, paper sizes, margins, and pen widths.
-- Direct plotting from the local studio: official-driver estimation, pen controls, saved jobs, pause/resume, and a prompt before every color pass.
+- Direct plotting from the local studio: official-driver estimation, live plotting timer, pen controls, saved jobs, pause/resume, and a prompt before every color pass.
 - **Write text**: simple single-stroke and cursive lettering, adjustable capital height, word wrapping, spacing, alignment and page position. Preview and download pen-path SVGs or send text directly from the local studio.
 - Paper placement guides with independently adjustable label height and optional calibration rulers.
 
@@ -54,6 +54,8 @@ python studio_server.py --open
 ```
 
 In **Plot & export**, choose your model and USB device. Use **Estimate**, then **Send to AxiDraw** and **Pen loaded — start pass**. The built-in 20 mm machine test works without a photo. Paper guides can also be sent directly. Estimation does not move hardware; Start, Resume, Return home, and pen controls do. The command-line helper remains available for exported SVGs. Read the [AxiDraw guide](docs/PLOTTER_WORKFLOW.md) for pen calibration, selecting a USB port, multi-color passes, and saved resume state. Job artwork stays under `~/.photo-ink/`.
+
+The **Plot timer** appears over the preview and in the current job. It records total elapsed plotting time and the current pen's time, excluding pauses, pen changes, and a separate Return home operation. Refreshing the page or restarting after a normal pause preserves it. Run **Estimate before Send** with the same drawing and machine settings to also see approximate time remaining. If an estimate is exceeded, elapsed time keeps counting; wait for the driver's completion or pen-change prompt. A crash can lose time since the last checkpoint, so recovered time is marked as a lower bound. Jobs started before this update have no retrospective timer. Restart the helper after an existing job finishes to load an update.
 
 ## Run or host the website
 

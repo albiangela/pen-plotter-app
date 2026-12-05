@@ -1,4 +1,5 @@
 /* Local controls use this page's origin only. Public Pages never contacts USB. */
+import {timerDisplay} from './plot-timer.js';
 const $ = id=>document.getElementById(id);
 const activeStates = ['awaiting_pen','running','paused','homed'];
 const testSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"><g fill="none" stroke="black" stroke-width="0.3"><polyline points="20,20 40,20 40,40 20,40 20,20"/><polyline points="20,20 40,40"/><polyline points="20,40 40,20"/></g></svg>';
@@ -109,6 +110,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('placement-send').disabled=Boolean(!usb || busy || active);
     $('text-send').disabled=Boolean(!usb || busy || active || $('text-send').dataset.valid!=='true');
     $('local-job').hidden=!job;
+    $('drawing-timer').hidden=!job;
     if (job) {
       const pass=job.passes[job.index];
       $('local-job-title').textContent=`${job.title} · ${job.machine.model} · Job ${job.id}`;
@@ -119,6 +121,16 @@ export function setupLocalPlotter({getDrawing,setStage}) {
         completed:'All pen passes completed.',failed:'This pass failed. Check the connection and machine position before starting again.',
         interrupted:'This pass was interrupted. Inspect the machine and restore its starting position before a new job.'};
       $('local-job-status').textContent=labels[job.status] || job.status;
+      const clock=timerDisplay(job,state.operation);
+      $('drawing-timer-title').textContent=`Plot timer · ${job.title}`;
+      for (const prefix of ['local','drawing']) {
+        $(`${prefix}-elapsed`).textContent=clock.elapsed;
+        $(`${prefix}-remaining`).textContent=clock.remaining;
+      }
+      $('local-timer-note').textContent=clock.note;
+      $('local-pass-time').textContent=clock.pass;
+      $('local-pass-time').hidden=!clock.pass;
+      $('drawing-timer').title=clock.note;
       $('local-job-passes').replaceChildren();
       for (const [i,p] of job.passes.entries()) {
         const item=document.createElement('li');item.textContent=`${i+1}. ${p.name} · ${p.color} · ${p.status === 'pending' && i === job.index ? 'waiting for your pen' : p.status}`;

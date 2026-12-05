@@ -7,9 +7,11 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from studio_server import Studio, StudioServer
 from test_axidraw_job import FakeDriver, SVG, PAUSED
+from test_plot_timing import Clock
 
 
 class ControlledDriver(FakeDriver):
@@ -98,6 +100,65 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(self.factory.drivers), 2)
         with self.assertRaises(RuntimeError):
             self.studio.run_pass(identifier, pass_index=0)
+
+    def test_only_matching_drawing_and_machine_settings_get_remaining_time(self):
+        data = plan()
+        self.studio.estimate(data)
+        self.finish()
+        for changed in ('none', 'title', 'port', 'svg', 'speed_pendown', 'speed_penup', 'model', 'distance_scale', 'pen_pos_up'):
+            with self.subTest(changed=changed):
+                candidate = plan()
+                if changed == 'svg':
+                    candidate['passes'][0]['svg'] = SVG.replace('297mm', '296mm')
+                    candidate['passes'][1]['svg'] = candidate['passes'][0]['svg']
+                elif changed == 'title':
+                    candidate['title'] = 'Renamed drawing'
+                elif changed != 'none':
+                    candidate['machine'][changed] = dict(port='fake-usb', speed_pendown=30, speed_penup=70,
+                        model='A3', distance_scale=1.25, pen_pos_up=80)[changed]
+                before = len(self.factory.drivers)
+                self.studio.prepare(candidate)
+                timing = self.studio.state()['current']['timing']
+                self.assertEqual(timing['remaining_seconds'], 9 if changed in ('none', 'title', 'port') else None)
+                self.assertEqual(timing['elapsed_seconds'], 0)
+                self.assertEqual(len(self.factory.drivers), before)  # Send remains motionless.
+                self.studio.clear(self.studio.current['id'])
+
+    def test_timer_wraps_plot_resume_and_errors_but_excludes_return_home(self):
+        clock = Clock()
+        self.studio.timing.clock = clock
+        self.studio.prepare(plan(1))
+        identifier = self.studio.current['id']
+        def start(*args):
+            self.assertTrue(self.studio.state()['current']['timing']['running'])
+            clock.seconds += 17
+            return dict(status='paused')
+        def resume(*args, home):
+            self.assertEqual(self.studio.state()['current']['timing']['running'], not home)
+            clock.seconds += 100 if home else 23
+            return dict(status='homed' if home else 'completed')
+        with patch.object(self.studio.jobs, 'start', side_effect=start), patch.object(self.studio.jobs, 'continue_job', side_effect=resume):
+            self.studio.run_pass(identifier, pass_index=0)
+            timing = self.finish()['current']['timing']
+            self.assertEqual(timing['elapsed_seconds'], 17)
+            self.assertFalse(timing['running'])
+            clock.seconds += 1000
+            self.studio.run_pass(identifier, 'home', pass_index=0)
+            self.assertEqual(self.finish()['current']['timing']['elapsed_seconds'], 17)
+            self.studio.run_pass(identifier, 'resume', pass_index=0)
+            self.assertEqual(self.finish()['current']['timing']['elapsed_seconds'], 40)
+        recovered = Studio(self.tmp.name, self.factory, fake_devices)
+        self.assertEqual(recovered.state()['current']['timing']['elapsed_seconds'], 40)
+        self.studio.prepare(plan(1))
+        def fail(*args):
+            clock.seconds += 7
+            raise RuntimeError('Simulated driver failure')
+        with patch.object(self.studio.jobs, 'start', side_effect=fail):
+            self.studio.run_pass(self.studio.current['id'], pass_index=0)
+            state = self.finish()
+        self.assertEqual(state['current']['status'], 'interrupted')
+        self.assertEqual(state['current']['timing']['elapsed_seconds'], 7)
+        self.assertFalse(state['current']['timing']['running'])
 
     def test_pause_resume_and_server_restart_keep_the_same_frozen_pass(self):
         self.studio.prepare(plan())

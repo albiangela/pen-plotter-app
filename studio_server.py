@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import importlib.util
+import hashlib
 import json
 import mimetypes
 from pathlib import Path
@@ -19,6 +20,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from axidraw_job import Jobs, Machine, atomic_text, device_lock, estimate, official_driver, validate_svg
+from plot_timing import PlotTiming
 
 DIST = Path(__file__).parent / 'web' / 'dist'
 MAX_BODY = 36 * 1024 * 1024
@@ -60,6 +62,13 @@ def validate_plan(data):
     return machine, frozen, str(data.get('title', 'Drawing'))[:120]
 
 
+def plan_signature(machine, passes):
+    settings = asdict(machine)
+    settings.pop('port', None)  # Selecting a USB port does not change simulated duration.
+    content = json.dumps([settings, [item['svg'] for item in passes]], sort_keys=True)
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
 class Studio:
     def __init__(self, directory=None, factory=official_driver, devices=device_info):
         self.directory = Path(directory) if directory else Path.home() / '.photo-ink'
@@ -72,7 +81,9 @@ class Studio:
         self.operation = None
         self.error = None
         self.estimation = None
+        self.estimate_signature = None
         self.current = None
+        self.timing = PlotTiming(self.directory / 'studio-timing.json')
         self.jobs = Jobs(self.directory, factory, keyboard_pause=False,
                          pause_event=self.pause_event, on_save=self._job_saved)
         self.state_file = self.directory / 'studio-current.json'
@@ -112,6 +123,7 @@ class Studio:
             if self.current:
                 current = {k: v for k, v in self.current.items() if k != 'passes'}
                 current['passes'] = [{k: v for k, v in p.items() if k != 'svg'} for p in self.current['passes']]
+                current['timing'] = self.timing.snapshot(self.current)
             # Return snapshots: the HTTP encoder runs outside this lock.
             return json.loads(json.dumps(dict(**info, busy=self.busy, operation=self.operation,
                                              pause_requested=self.pause_event.is_set() and self.busy,
@@ -175,6 +187,7 @@ class Studio:
                 with self.lock:
                     self.estimation = dict(title=title, model=machine.model, passes=results,
                                            seconds=round(sum(p['seconds'] for p in results), 2))
+                    self.estimate_signature = plan_signature(machine, passes)
             self._launch('estimate', work)
 
     def prepare(self, data):
@@ -186,6 +199,10 @@ class Studio:
             machine = self._resolve_device(machine)
             self.current = dict(id=uuid.uuid4().hex[:12], title=title, machine=asdict(machine),
                                 index=0, status='awaiting_pen', passes=passes)
+            estimates = None
+            if self.estimation and self.estimate_signature == plan_signature(machine, passes):
+                estimates = [item['seconds'] for item in self.estimation['passes']]
+            self.timing.reset(self.current['id'], len(passes), estimates)
             self.error = None
             self._persist()
 
@@ -214,7 +231,24 @@ class Studio:
             self.current['status'] = 'running'
             self._persist()
             def work():
-                result = self.jobs.start(item['svg'], machine) if action == 'plot' else self.jobs.continue_job(item['job_id'], home=action == 'home')
+                finished = threading.Event()
+                heartbeat = None
+                try:
+                    if action in ('plot', 'resume'):
+                        with self.lock:
+                            self.timing.start(self.current)
+                        def checkpoint():
+                            while not finished.wait(1):
+                                self.timing.checkpoint()
+                        heartbeat = threading.Thread(target=checkpoint, name='photo-ink-timer', daemon=True)
+                        heartbeat.start()
+                    result = self.jobs.start(item['svg'], machine) if action == 'plot' else self.jobs.continue_job(item['job_id'], home=action == 'home')
+                finally:
+                    finished.set()
+                    if heartbeat and heartbeat.ident is not None:
+                        heartbeat.join()
+                    if action in ('plot', 'resume'):
+                        self.timing.stop()
                 with self.lock:
                     self._finished_pass(result['status'])
                     if result['status'] in ('failed', 'interrupted'):
