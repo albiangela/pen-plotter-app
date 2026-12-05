@@ -2,7 +2,7 @@
 
 Turn a photo into pen-and-ink artwork, with a browser studio, an interactive notebook, and a local AxiDraw A4/A3 workflow.
 
-[Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) · [GitHub Pages setup](docs/GITHUB_PAGES.md)
+[Open the studio](https://albiangela.github.io/pen-plotter-app/) · [Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) · [GitHub Pages setup](docs/GITHUB_PAGES.md)
 
 The studio has a dark workspace, a large paper preview, and **Photo → Draw → Plot & export** stages, informed by [PlotterForge](https://github.com/AdrienLF/plotterforge). The Plot stage reviews the page, color passes, and drawing/travel distances before export. See [Acknowledgments](ACKNOWLEDGMENTS.md).
 

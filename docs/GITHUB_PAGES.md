@@ -1,5 +1,7 @@
 # Public repository and GitHub Pages
 
+Repository: [albiangela/pen-plotter-app](https://github.com/albiangela/pen-plotter-app). Site: [Photo / Ink](https://albiangela.github.io/pen-plotter-app/).
+
 The website is static and needs no build step. `.github/workflows/pages.yml` tests the Python engine, AxiDraw job helper, browser adapter, and JavaScript before uploading **only `web/dist/`** and publishing it with GitHub Pages.
 
 For the first publication:
