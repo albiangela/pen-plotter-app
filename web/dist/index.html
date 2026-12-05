@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Photo / Ink: a private, browser-local drawing studio. Nine styles, layered SVG, and an AxiDraw A4/A3 plotting workflow.">
+  <meta name="description" content="Photo / Ink: a private drawing and writing studio. Nine image styles, simple and cursive text, layered SVG, and AxiDraw A4/A3 plotting.">
   <meta name="theme-color" content="#202126"><title>Photo / Ink — Plotter studio</title>
   <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
 </head>
@@ -92,7 +92,7 @@
         <div class="detail-content" id="special-controls"></div>
         <div class="detail-content" id="parameters"></div>
       </details>
-      <details class="control-section" data-panels="generate plot" open>
+      <details class="control-section" data-panels="generate plot" data-photo-export open>
         <summary>Ink & color layers <span id="color-mode-label">Single ink</span></summary>
         <div class="detail-content">
           <label class="field">Color mode<select id="color-mode"><option value="single">Single ink</option><option value="subject">Subject + background</option><option value="bands">Tone layers</option></select></label>
@@ -117,7 +117,7 @@
           <p class="hint">Finer resolution adds detail and can take longer. Large photos are resized on your device.</p>
         </div>
       </details>
-      <details class="control-section" data-panels="source generate plot">
+      <details class="control-section" data-panels="source generate plot" data-photo-export>
         <summary>Paper & size <span id="paper-label">A4</span></summary>
         <div class="detail-content">
           <div class="field-pair"><label class="field">Paper<select id="paper"><option>A6</option><option>A5</option><option selected>A4</option><option>A3</option><option>A2</option><option>B4</option><option>B5</option><option value="letter">US Letter</option><option value="legal">US Legal</option><option value="tabloid">Tabloid</option><option value="4x6">4 × 6 in</option><option value="5x7">5 × 7 in</option><option value="8x10">8 × 10 in</option></select></label><label class="field">Orientation<select id="orientation"><option value="auto">Auto</option><option value="landscape" selected>Landscape</option><option value="portrait">Portrait</option></select></label></div>
@@ -127,7 +127,7 @@
         </div>
       </details>
 
-      <div class="render-controls"><label class="check-row"><input id="auto-update" type="checkbox" checked>Update automatically</label><button class="primary" id="render" disabled>Preparing studio…</button></div>
+      <div class="render-controls" data-photo-export><label class="check-row"><input id="auto-update" type="checkbox" checked>Update automatically</label><button class="primary" id="render" disabled>Preparing studio…</button></div>
 
     </aside>
   </main>

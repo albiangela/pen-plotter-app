@@ -78,6 +78,10 @@ async def main():
                     assert await page.locator('#machine-model').input_value()=='A3'
                     assert await page.locator('#local-distance-scale').input_value()=='125'
                     assert await page.locator('[data-photo-export]').first.is_hidden()
+                    assert await page.locator('details[data-photo-export]').last.is_hidden()
+                    await page.locator('.workflow [data-stage="source"]').click()
+                    assert await page.locator('details[data-photo-export]').last.is_visible()
+                    await page.locator('.workflow [data-stage="plot"]').click()
                     await page.locator('#local-estimate').click()
                     await page.wait_for_function("document.querySelector('#local-estimation').textContent.includes('Last estimate')")
                     assert factory.drivers[-1].options.preview

@@ -29,6 +29,7 @@ let sourceURL, resultURL, pinnedURL, renderTimer, toastTimer, currentView = 'dra
 let localPlotter;
 
 function setStage(stage) {
+  document.body.dataset.stage=stage;
   for (const button of document.querySelectorAll('[data-stage]')) {
     const selected = button.dataset.stage === stage;
     button.classList.toggle('selected', selected);
