@@ -7,6 +7,20 @@ const attributes=new Set(['width','height','viewBox','preserveAspectRatio','tran
   'd','points','x','y','x1','y1','x2','y2','cx','cy','r','rx','ry']);
 const colorPattern=/^(none|currentColor|[a-z]+|#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/i;
 
+export function nearestPolyline(candidates,x,y,tolerance) {
+  let best=tolerance*tolerance, found=null;
+  for (const {index,points,bounds:[left,top,right,bottom]} of candidates) {
+    if(x<left-tolerance || x>right+tolerance || y<top-tolerance || y>bottom+tolerance)continue;
+    for(let i=2;i<points.length;i+=2) {
+      const ax=points[i-2],ay=points[i-1],dx=points[i]-ax,dy=points[i+1]-ay;
+      const length=dx*dx+dy*dy,t=length ? Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/length)) : 0;
+      const distance=(x-ax-t*dx)**2+(y-ay-t*dy)**2;
+      if(distance<best){best=distance;found=index;}
+    }
+  }
+  return found;
+}
+
 export function parseDrawing(svg) {
   if (typeof svg!=='string' || new TextEncoder().encode(svg).length>32*1024*1024) throw new Error('Use an SVG smaller than 32 MB.');
   if (/<!DOCTYPE|<!ENTITY/i.test(svg)) throw new Error('Use an SVG without document types or entities.');
@@ -54,7 +68,7 @@ export function selectedSvg(drawing, selected, color) {
 
 export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,download}) {
   const $=id=>document.getElementById(id);
-  let source,drawing,selected=new Set(),lastIndex=null,visuals=[],hits=[],request=0;
+  let source,drawing,selected=new Set(),lastIndex=null,visuals=[],hits=[],request=0,candidates=[],hovered=null;
   const local=Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('selection-load-job').hidden=!local;
   function report(message) {$('selection-error').textContent=message;$('selection-error').hidden=!message;}
@@ -80,7 +94,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     update();
   }
   function showPass() {
-    drawing=null;selected=new Set();lastIndex=null;visuals=[];hits=[];
+    drawing=null;selected=new Set();lastIndex=null;visuals=[];hits=[];candidates=[];hovered=null;
     $('selection-preview').replaceChildren();report('');
     try {
       const pass=source.passes[Number($('selection-pass').value)];
@@ -94,11 +108,38 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
         hit.setAttribute('data-line',String(index));hit.classList.add('selection-hit');
         hit.setAttribute('role','button');hit.setAttribute('aria-label',`Select line / mark ${index+1}`);
         // Numeric ranges provide keyboard access without thousands of tab stops.
-        hit.addEventListener('click',event=>select(index,event.shiftKey));
-        hit.addEventListener('pointerenter',()=>{$('selection-hover').textContent=`Line / mark ${index+1}`;});
+        function pick(event) {
+          if (!['polyline','polygon','line'].includes(mark.localName)) return index;
+          const matrix=svg.getScreenCTM(),point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+          return nearestPolyline(candidates,point.x,point.y,8/Math.hypot(matrix.a,matrix.b)) ?? index;
+        }
+        hit.addEventListener('click',event=>select(pick(event),event.shiftKey));
+        hit.addEventListener('pointermove',event=>{
+          if(hovered!==null)visuals[hovered].classList.remove('is-hovered');
+          hovered=pick(event);visuals[hovered].classList.add('is-hovered');
+          $('selection-hover').textContent=`Line / mark ${hovered+1}`;
+        });
         mark.parentElement.append(hit);hits.push(hit);
       }
       $('selection-preview').append(svg);
+      // Cache path vertices in root SVG coordinates so hit areas overlapping dense lines
+      // select the nearest geometry instead of whichever path happens to be last in the DOM.
+      const inverse=svg.getScreenCTM().inverse();
+      for (const [index,mark] of visuals.entries()) {
+        let vertices;
+        if (['polyline','polygon'].includes(mark.localName)) vertices=Array.from(mark.points,p=>[p.x,p.y]);
+        else if (mark.localName==='line') vertices=[[mark.x1.baseVal.value,mark.y1.baseVal.value],[mark.x2.baseVal.value,mark.y2.baseVal.value]];
+        else continue;
+        if(mark.localName==='polygon' && vertices.length)vertices.push(vertices[0]);
+        const transform=inverse.multiply(mark.getScreenCTM()),points=[],bounds=[Infinity,Infinity,-Infinity,-Infinity];
+        for(const [x,y] of vertices){
+          const p=new DOMPoint(x,y).matrixTransform(transform);points.push(p.x,p.y);
+          bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);
+          bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y);
+        }
+        candidates.push({index,points,bounds});
+      }
+      svg.addEventListener('pointerleave',()=>{if(hovered!==null)visuals[hovered].classList.remove('is-hovered');hovered=null;});
       $('selection-preview').style.aspectRatio=`${drawing.width}/${drawing.height}`;
       $('selection-first').value='1';$('selection-last').value=String(drawing.marks.length);
       $('selection-first').max=$('selection-last').max=String(drawing.marks.length);
