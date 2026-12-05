@@ -40,6 +40,7 @@ async def main():
                     await page.wait_for_function("document.querySelector('#local-status').textContent.includes('USB device detected')")
                     before=len(factory.drivers)
                     await page.locator('#selection-open').click()
+                    await page.locator('#selection-saved-open').click()
                     await page.locator('#selection-preview [data-line="0"]').wait_for()
                     assert await page.locator('#selection-download').is_disabled()
                     assert await page.locator('#selection-use').is_disabled()

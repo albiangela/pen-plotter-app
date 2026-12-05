@@ -212,9 +212,9 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   for (const id of ['machine-model','local-port','local-speed-down','local-speed-up']) $(id).addEventListener('change',paint);
   paint();
   if (local) refresh();
-  return {drawingChanged:paint,selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(){
+  return {drawingChanged:paint,selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(project=true){
     if (!local || !token || !state?.current) throw new Error('No saved local job is available. Load the preview or open an exported SVG.');
-    const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id,project:true})});
+    const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id,project})});
     const result=await response.json();
     if (!response.ok) throw new Error(response.status===404 ? 'Restart the local helper after the current job finishes to load saved artwork, or open its exported SVG.' : result.error);
     return result;

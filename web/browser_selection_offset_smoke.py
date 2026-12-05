@@ -35,6 +35,7 @@ async def main():
                     await page.goto(f'http://127.0.0.1:{server.server_port}/')
                     await page.wait_for_function("document.querySelector('#local-status').textContent.includes('USB device detected')")
                     await page.locator('#selection-open').click()
+                    await page.locator('#selection-saved-open').click()
                     await page.locator('#selection-preview [data-line="0"]').wait_for(state='attached')
                     p=await page.locator('#selection-preview [data-line="0"]').evaluate('n=>{const p=n.getPointAtLength(10).matrixTransform(n.getScreenCTM());return {x:p.x,y:p.y}}')
                     await page.mouse.click(p['x'],p['y'])

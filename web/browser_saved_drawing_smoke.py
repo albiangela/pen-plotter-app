@@ -37,6 +37,7 @@ async def main():
                     await page.goto(f'http://127.0.0.1:{server.server_port}/')
                     await page.wait_for_function("document.querySelector('#local-status').textContent.includes('USB device detected')")
                     await page.locator('#selection-open').click()
+                    await page.locator('#selection-saved-open').click()
                     await page.wait_for_function("document.querySelectorAll('#selection-preview .selection-mark').length===4")
                     assert await page.locator('#selection-pass').input_value()=='all'
                     assert 'All 2 pen passes' in await page.locator('#selection-source-name').text_content()
@@ -64,6 +65,7 @@ async def main():
                     assert await page.locator('#selection-preview .selection-mark').count()==2
                     assert 'Subject' in await page.locator('#selection-source-name').text_content()
                     await page.locator('#selection-load-job').click()
+                    await page.locator('#selection-saved-open').click()
                     await page.wait_for_function("document.querySelector('#selection-pass').value==='all'")
                     assert await page.locator('#selection-preview .selection-mark').count()==4
                     await fits()

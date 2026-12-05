@@ -364,12 +364,38 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     $('selection-pass-field').hidden=value.passes.length<2;
     $('selection-zoom').value='1';zoom();showPass();
   }
+  let savedChoices=[];
+  function describeSaved() {
+    const item=savedChoices[Number($('selection-saved-choice').value)];
+    $('selection-saved-open').disabled=!item;
+    $('selection-saved-details').textContent=item ? item.details : 'No saved drawing available.';
+  }
   async function loadJob() {
     const ticket=++request;
-    report('Loading the saved drawing…');
-    try {const value=await getSavedJob();if(ticket===request)load(value);}
-    catch(error) {if(ticket===request)report(error.message);}
+    $('selection-saved-open').disabled=true;
+    $('selection-saved-picker').hidden=true;
+    report('Reading saved drawings…');
+    try {
+      const results=await Promise.allSettled([getSavedJob(true),getSavedJob(false)]);
+      if(ticket!==request)return;
+      savedChoices=[];
+      for(const [index,result] of results.entries()) {
+        if(result.status!=='fulfilled')continue;
+        const value=result.value;
+        const drawings=value.passes.map(pass=>parseDrawing(pass.svg));
+        const kind=index===0 ? 'Full saved project' : 'Latest plot job';
+        savedChoices.push({value,label:`${kind} · ${value.title}`,details:`${drawings[0].width} × ${drawings[0].height} mm · ${value.passes.length} pen passes · ${drawings.reduce((n,d)=>n+d.marks.length,0).toLocaleString()} lines / marks. ${value.passes.map((p,i)=>`${p.name}: ${drawings[i].marks.length.toLocaleString()} (${p.color})`).join('; ')}.`});
+      }
+      if(!savedChoices.length)throw new Error('No saved drawing is available. Load the current preview or an exported SVG.');
+      $('selection-saved-choice').replaceChildren(...savedChoices.map((item,index)=>new Option(item.label,String(index))));
+      $('selection-saved-picker').hidden=false;describeSaved();report('');
+    } catch(error) {report(error.message);}
   }
+  $('selection-saved-choice').addEventListener('change',describeSaved);
+  $('selection-saved-open').addEventListener('click',()=>{
+    const item=savedChoices[Number($('selection-saved-choice').value)];
+    if(item){request++;load(item.value);$('selection-saved-picker').hidden=true;}
+  });
   function loadPreview() {
     request++;
     const value=getDrawing();

@@ -90,3 +90,5 @@ Tests generate temporary patterns in memory instead of using bundled images. The
 `photoplot.py` is the drawing engine and `photo_explorer.py` provides notebook controls. The web edition includes a copy of the engine, a small Python adapter, and generated method definitions. Keep those copies synchronized when changing drawing behavior or controls.
 
 The 3D terrain controls include **Show rectangular frame**; uncheck it for a drawing without the base frame. **Plot & export** lists the numbered pen changes, with individual SVG downloads and `PEN_ORDER.txt` in the archive. **Paper guides** generates nested, labelled paper outlines for a fixed backing sheet without needing a photo. See [the AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) for placement and pen changes.
+
+Saved drawing chooser: **Select lines → Browse saved drawings** lets you choose **Full saved project** or **Latest plot job**. Review the title, page dimensions, layer names, colors, and line counts, then click **Load chosen drawing**. Loading resets the selection draft and offsets without sending a job or moving the plotter.
