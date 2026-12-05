@@ -1,5 +1,6 @@
-/* Select whole vector marks without changing page size, transforms, or coordinates. */
+/* Select whole vector marks, preserving page size and applying optional offsets. */
 import {applySelection,boxHits,brushHits} from './selection-geometry.js';
+import {offsetFits,offsetLabel,offsetVector} from './selection-offset.js';
 const NS='http://www.w3.org/2000/svg';
 const shapes='path,polyline,polygon,line,circle,ellipse,rect';
 const tags=new Set(['svg','g','title','desc',...shapes.split(',')]);
@@ -71,7 +72,7 @@ export function combineDrawings(svgs) {
   return {root,marks:[...root.querySelectorAll(shapes)],width:first.width,height:first.height};
 }
 
-export function selectedSvg(drawing, selected, color) {
+export function selectedSvg(drawing, selected, color, translation={x:0,y:0}) {
   if (!selected.size || [...selected].some(index=>!Number.isInteger(index) || index<0 || index>=drawing.marks.length)) throw new Error('Select at least one line.');
   if (!/^#[\da-f]{6}$/i.test(color)) throw new Error('Choose an ink color.');
   const output=drawing.root.cloneNode(true), marks=[...output.querySelectorAll(shapes)];
@@ -81,6 +82,13 @@ export function selectedSvg(drawing, selected, color) {
     if (fill!=='none') mark.setAttribute('fill',color);
     if (stroke!=='none') mark.setAttribute('stroke',color);
   }
+  if(![translation.x,translation.y].every(Number.isFinite))throw new Error('Choose a valid offset.');
+  if(translation.x || translation.y) {
+    const shifted=document.createElementNS(NS,'g');
+    shifted.setAttribute('transform',`translate(${translation.x} ${translation.y})`);
+    while(output.firstChild)shifted.append(output.firstChild);
+    output.append(shifted);
+  }
   return new XMLSerializer().serializeToString(output);
 }
 
@@ -88,6 +96,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
   const $=id=>document.getElementById(id);
   let source,drawing,selected=new Set(),lastIndex=null,visuals=[],hits=[],request=0,candidates=[],hovered=null;
   let gesture=null,history=[],canvas=null,overlay=null;
+  let shiftedGroup=null,shiftedMarks=[],sourceBounds=[];
   const local=Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('selection-load-job').hidden=!local;
   function report(message) {$('selection-error').textContent=message;$('selection-error').hidden=!message;}
@@ -95,16 +104,54 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     if(before.size===selected.size && [...before].every(index=>selected.has(index)))return;
     history.push(before);if(history.length>20)history.shift();
   }
+  function offset() {
+    const x=$('selection-offset-x').valueAsNumber,y=$('selection-offset-y').valueAsNumber;
+    const paper=$('selection-preview').getBoundingClientRect(),pixelsPerMm=paper.width/drawing.width;
+    const vector=offsetVector(canvas.getScreenCTM(),pixelsPerMm,x,y);
+    if(selected.size && (x || y)) {
+      const bounds=[Infinity,Infinity,-Infinity,-Infinity];
+      for(const index of selected) {
+        const box=sourceBounds[index];
+        bounds[0]=Math.min(bounds[0],box[0]);bounds[1]=Math.min(bounds[1],box[1]);
+        bounds[2]=Math.max(bounds[2],box[2]);bounds[3]=Math.max(bounds[3],box[3]);
+      }
+      if(!offsetFits(bounds,x,y,drawing.width,drawing.height))throw new Error('The shifted selection extends beyond the page. Reduce the offset or choose fewer lines.');
+    }
+    return {x,y,vector};
+  }
+  function updateOffset() {
+    for(const id of ['selection-offset-x','selection-offset-y','selection-offset-reset'])$(id).disabled=!drawing;
+    let valid=true;
+    try {
+      if(!drawing || !canvas) {
+        $('selection-offset-note').textContent='Select lines, then set the offset for the next pass.';
+        $('selection-offset-note').classList.remove('local-error');
+        return false;
+      }
+      const value=offset(),moved=Boolean(value.x || value.y);
+      $('selection-preview').dataset.offset=String(moved);
+      shiftedGroup.setAttribute('transform',`translate(${value.vector.x} ${value.vector.y})`);
+      for(const [index,mark] of shiftedMarks.entries())mark.style.display=moved && selected.has(index) ? '' : 'none';
+      $('selection-offset-note').textContent=moved ? `${offsetLabel(value.x,value.y)}. Ink color shows the shifted pass; dashed gray lines show its original position.` : 'No offset. The selected lines will use their original positions.';
+    } catch(error) {
+      valid=false;shiftedMarks.forEach(mark=>{mark.style.display='none';});
+      $('selection-preview').dataset.offset='false';
+      $('selection-offset-note').textContent=error.message;
+    }
+    $('selection-offset-note').classList.toggle('local-error',!valid);
+    return valid;
+  }
   function update() {
     for (let index=0;index<visuals.length;index++) {
       visuals[index].classList.toggle('is-selected',selected.has(index));
       hits[index].setAttribute('aria-pressed',String(selected.has(index)));
     }
     $('selection-preview').style.setProperty('--selected-ink',$('selection-color').value);
+    const valid=updateOffset() && Boolean(selected.size);
     $('selection-summary').textContent=drawing ? `${selected.size.toLocaleString()} of ${drawing.marks.length.toLocaleString()} lines / marks selected · ${drawing.width} × ${drawing.height} mm` : 'Load a drawing to select its lines.';
-    $('selection-download').disabled=!selected.size;
-    $('selection-use').dataset.valid=String(Boolean(selected.size));
-    $('selection-use').disabled=!local || !selected.size;
+    $('selection-download').disabled=!valid;
+    $('selection-use').dataset.valid=String(valid);
+    $('selection-use').disabled=!local || !valid;
     for (const id of ['selection-all','selection-none','selection-range','selection-first','selection-last']) $(id).disabled=!drawing;
     $('selection-undo').disabled=!history.length || Boolean(gesture);
     onChange();
@@ -226,13 +273,14 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
   }
   function showPass() {
     cancelGesture();history=[];canvas=overlay=null;
+    shiftedGroup=null;shiftedMarks=[];sourceBounds=[];
     drawing=null;selected=new Set();lastIndex=null;visuals=[];hits=[];candidates=[];hovered=null;
     $('selection-preview').replaceChildren();report('');
     try {
       const all=$('selection-pass').value==='all',pass=source.passes[Number($('selection-pass').value)];
       drawing=all ? combineDrawings(source.passes.map(pass=>pass.svg)) : parseDrawing(pass.svg);
       const svg=drawing.root.cloneNode(true);
-      svg.setAttribute('width','100%');svg.setAttribute('height','auto');
+      svg.setAttribute('width','100%');svg.setAttribute('height','100%');
       visuals=[...svg.querySelectorAll(shapes)];
       for (const [index,mark] of visuals.entries()) {
         const hit=mark.cloneNode(true), filled=inherited(mark,'fill','black')!=='none';
@@ -275,17 +323,40 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
         }
         candidates.push({index,points,bounds});
       }
+      // Cache bounds in page millimetres; offsets and preview zoom do not move the originals.
+      const paper=$('selection-preview').getBoundingClientRect(),scale=paper.width/drawing.width;
+      for(const mark of visuals) {
+        const box=mark.getBBox(),matrix=mark.getScreenCTM(),bounds=[Infinity,Infinity,-Infinity,-Infinity];
+        const vertices=mark.localName==='polyline' || mark.localName==='polygon' ? Array.from(mark.points,p=>[p.x,p.y]) :
+          mark.localName==='line' ? [[mark.x1.baseVal.value,mark.y1.baseVal.value],[mark.x2.baseVal.value,mark.y2.baseVal.value]] :
+          [[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]];
+        for(const [x,y] of vertices){
+          const point=new DOMPoint(x,y).matrixTransform(matrix),px=(point.x-paper.left)/scale,py=(point.y-paper.top)/scale;
+          bounds[0]=Math.min(bounds[0],px);bounds[1]=Math.min(bounds[1],py);bounds[2]=Math.max(bounds[2],px);bounds[3]=Math.max(bounds[3],py);
+        }
+        sourceBounds.push(bounds);
+      }
+      shiftedGroup=document.createElementNS(NS,'g');shiftedGroup.classList.add('selection-shifted');
+      for(const child of drawing.root.children)shiftedGroup.append(child.cloneNode(true));
+      shiftedMarks=[...shiftedGroup.querySelectorAll(shapes)];
+      for(const mark of shiftedMarks){
+        const filled=inherited(mark,'fill',drawing.root.getAttribute('fill') || 'black')!=='none';
+        mark.classList.add('selection-shifted-mark');if(filled)mark.classList.add('selection-shifted-filled');
+        mark.style.display='none';
+      }
+      svg.append(shiftedGroup);
       svg.addEventListener('pointerleave',()=>{if(hovered!==null)visuals[hovered].classList.remove('is-hovered');hovered=null;});
       setupGestures(svg);updateTool();
       $('selection-first').value='1';$('selection-last').value=String(drawing.marks.length);
       $('selection-first').max=$('selection-last').max=String(drawing.marks.length);
       $('selection-source-name').textContent=`${source.title} · ${all ? `All ${source.passes.length} pen passes` : pass.name}`;
-      $('selection-alignment').textContent=source.machine ? `Original job alignment: ${source.machine.model}, ${Number(((source.machine.distance_scale ?? 1)*100).toFixed(2))}% distance calibration. Keep the sheet fixed and use the same home position.` : 'Page size and line positions stay unchanged. For an overlay, keep the same sheet position, home position, machine, and distance calibration as the first pass.';
+      $('selection-alignment').textContent=source.machine ? `Original job alignment: ${source.machine.model}, ${Number(((source.machine.distance_scale ?? 1)*100).toFixed(2))}% distance calibration. Keep the sheet fixed and use the same home position.` : 'Page size stays unchanged; selected lines move by the offset you specify. Keep the same sheet position, home position, machine, and distance calibration as the first pass.';
     } catch(error) {report(error.message);}
     update();
   }
   function load(value) {
     source=value;
+    $('selection-offset-x').value=$('selection-offset-y').value='0';
     const options=value.passes.map((pass,index)=>new Option(`${index+1}. ${pass.name} only`,String(index)));
     if(value.passes.length>1)options.unshift(new Option('All pen passes · full drawing','all'));
     $('selection-pass').replaceChildren(...options);
@@ -312,13 +383,16 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     const height=viewport.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
     if(width<=0 || height<=0)return;
     const fit=Math.min(width,height*drawing.width/drawing.height);
-    $('selection-preview').style.width=`${fit*Number($('selection-zoom').value)}px`;
+    const zoomed=fit*Number($('selection-zoom').value);
+    $('selection-preview').style.width=`${zoomed}px`;
+    $('selection-preview').style.height=`${zoomed*drawing.height/drawing.width}px`;
   }
-  function zoom() {cancelGesture();overlay?.replaceChildren();fitPreview();$('selection-viewport').scrollLeft=$('selection-viewport').scrollTop=0;}
+  function zoom() {cancelGesture();overlay?.replaceChildren();fitPreview();$('selection-viewport').scrollLeft=$('selection-viewport').scrollTop=0;if(canvas)updateOffset();}
   function output() {
-    return {title:`${source.title} · selected lines`,machine:source.machine,
-      summary:`${selected.size} selected lines / marks · ${drawing.width} × ${drawing.height} mm`,
-      passes:[{name:'Selected lines',color:$('selection-color').value,svg:selectedSvg(drawing,selected,$('selection-color').value)}]};
+    const value=offset(),label=value.x || value.y ? ` · ${offsetLabel(value.x,value.y)}` : '';
+    return {title:`${source.title} · selected lines${label}`,machine:source.machine,
+      summary:`${selected.size} selected lines / marks · ${drawing.width} × ${drawing.height} mm${label}`,
+      passes:[{name:'Selected lines',color:$('selection-color').value,svg:selectedSvg(drawing,selected,$('selection-color').value,value.vector)}]};
   }
   $('selection-open').addEventListener('click',()=>{
     $('selection-dialog').showModal();
@@ -340,6 +414,8 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     $('selection-file').value='';
   });
   $('selection-color').addEventListener('input',update);
+  for(const id of ['selection-offset-x','selection-offset-y'])$(id).addEventListener('input',()=>{cancelGesture();update();});
+  $('selection-offset-reset').addEventListener('click',()=>{$('selection-offset-x').value=$('selection-offset-y').value='0';update();});
   $('selection-zoom').addEventListener('change',zoom);
   $('selection-tool').addEventListener('change',updateTool);
   $('selection-action').addEventListener('change',()=>{cancelGesture();overlay?.replaceChildren();});

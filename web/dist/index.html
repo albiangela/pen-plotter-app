@@ -157,6 +157,14 @@
       <details class="command-details"><summary>Select a range of lines</summary><p class="hint">Hover over a line to see its number. Shift-click selects a range from your previous click, in SVG order. Each line is a complete pen path.</p>
         <div class="field-pair"><label class="field">First line<input id="selection-first" type="number" min="1" step="1" value="1" disabled></label><label class="field">Last line<input id="selection-last" type="number" min="1" step="1" value="1" disabled></label></div><button id="selection-range" disabled>Add range to selection</button>
       </details>
+      <div class="selection-offset-controls" role="group" aria-label="Offset selected lines">
+        <h3>Offset selected lines</h3>
+        <div class="field-pair"><label class="field">X offset (mm)<input id="selection-offset-x" type="number" min="-50" max="50" step="0.1" value="0" disabled></label><label class="field">Y offset (mm)<input id="selection-offset-y" type="number" min="-50" max="50" step="0.1" value="0" disabled></label></div>
+        <p class="hint">Positive X moves right; positive Y moves down. Negative values move left or up, in the page view.</p>
+        <button id="selection-offset-reset" disabled>Reset offset</button>
+        <p id="selection-offset-note" class="hint" role="status" aria-live="polite">Select lines, then set the offset for the next pass.</p>
+        <p class="hint">Selection tools act on the original lines. The shifted preview is the version downloaded or sent to the plotter.</p>
+      </div>
       <p class="hint" id="selection-summary" role="status" aria-live="polite">Load a drawing to select its lines.</p>
       <p class="local-error" id="selection-error" role="alert" hidden></p>
       <div class="local-buttons"><button class="primary" id="selection-download" disabled>Download selected SVG</button><button id="selection-use" data-valid="false" disabled>Use in local plotter</button></div>
