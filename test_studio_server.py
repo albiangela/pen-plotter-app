@@ -192,7 +192,9 @@ class StudioTests(unittest.TestCase):
                 self.options.preview = True  # Never open USB, even for Jobs.start.
                 return super().plot_run(output)
         self.studio = Studio(self.tmp.name, PreviewOnly, fake_devices)
-        self.studio.prepare(plan(1))
+        data = plan(1)
+        data['machine'].update(pen_pos_up=25, pen_pos_down=65)
+        self.studio.prepare(data)
         self.studio.run_pass(self.studio.state()['current']['id'], pass_index=0)
         state = self.finish()
         self.assertIsNone(state['error'])

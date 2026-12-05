@@ -12,15 +12,40 @@ export function splitPenSvg(svg, name) {
 }
 
 export function setupLocalPlotter({getDrawing,setStage}) {
-  let state, token, sending=false, guide, timer, error='';
+  let state, token, sending=false, guide, timer, error='', calibrationKey=null;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('local-setup').hidden = local;
   $('local-controls').hidden = !local;
 
   function machine() {
     return {model:$('machine-model').value,port:$('local-port').value || null,
-      speed_pendown:Number($('local-speed-down').value),speed_penup:Number($('local-speed-up').value),
-      pen_pos_up:Number($('local-pen-up').value),pen_pos_down:Number($('local-pen-down').value)};
+      speed_pendown:$('local-speed-down').valueAsNumber,speed_penup:$('local-speed-up').valueAsNumber,
+      pen_pos_up:$('local-pen-up').valueAsNumber,pen_pos_down:$('local-pen-down').valueAsNumber};
+  }
+  function penProfileKey() {
+    const port=$('local-port').value || (state?.ports.length===1 ? state.ports[0].path : null);
+    return port ? 'photo-ink-pen-v1:'+JSON.stringify([$('machine-model').value,port]) : null;
+  }
+  function validHeights(up,down) {
+    return Number.isInteger(up) && Number.isInteger(down) && up>=0 && up<=100 && down>=0 && down<=100 && up!==down;
+  }
+  function saveHeights() {
+    const key=penProfileKey(), up=$('local-pen-up').valueAsNumber, down=$('local-pen-down').valueAsNumber;
+    if (!key || !validHeights(up,down)) return;
+    try {localStorage.setItem(key,JSON.stringify({up,down}));calibrationKey=key;}
+    catch { $('local-pen-note').textContent='This browser could not remember the positions. Keep a note of them before closing the studio.'; }
+  }
+  function restoreHeights() {
+    const key=penProfileKey();
+    if (!key || key===calibrationKey) return;
+    calibrationKey=key;
+    let up=60, down=30, saved=false;
+    try {
+      const values=JSON.parse(localStorage.getItem(key));
+      if (values && validHeights(values.up,values.down)) {up=values.up;down=values.down;saved=true;}
+    } catch { /* Defaults remain available if storage is disabled. */ }
+    $('local-pen-up').value=up;$('local-pen-down').value=down;
+    $('local-pen-note').textContent=saved ? `Remembered positions: up ${up}%, down ${down}%. Changing or swapping settings does not move the pen.` : 'If the buttons move in the opposite direction, swap the two positions, then click Raise pen to test. Swapping settings does not move the pen.';
   }
   function readySource() {
     return $('local-source').value === 'test' || ($('local-source').value === 'guide' ? Boolean(guide) : Boolean(getDrawing()));
@@ -51,10 +76,12 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     for (const id of ['local-port','local-speed-down','local-speed-up','local-pen-up','local-pen-down','local-source']) $(id).disabled=Boolean(busy || active);
     $('machine-model').disabled=Boolean(busy || active);
     if (active) {
+      calibrationKey=null;
       $('machine-model').value=job.machine.model;
       $('local-port').value=job.machine.port || '';
       for (const [id,key] of [['local-speed-down','speed_pendown'],['local-speed-up','speed_penup'],['local-pen-up','pen_pos_up'],['local-pen-down','pen_pos_down']]) $(id).value=job.machine[key];
-    }
+    } else if (!busy) restoreHeights();
+    $('local-swap-pen').disabled=Boolean(busy || active);
     $('local-estimate').disabled=Boolean(!state?.driver || busy || active || !readySource());
     $('local-send').disabled=Boolean(!usb || busy || active || !readySource());
     $('local-raise').disabled=$('local-lower').disabled=Boolean(!usb || busy || active);
@@ -116,12 +143,20 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   $('local-refresh').addEventListener('click',()=>{error='';refresh();});
   $('local-raise').addEventListener('click',()=>action('pen-up',{machine:machine()}));
   $('local-lower').addEventListener('click',()=>action('pen-down',{machine:machine()}));
+  $('local-swap-pen').addEventListener('click',()=>{
+    const up=$('local-pen-up').valueAsNumber,down=$('local-pen-down').valueAsNumber;
+    if (!validHeights(up,down)) {error='Enter two different whole-number positions from 0 to 100 before swapping.';paint();return;}
+    $('local-pen-up').value=down;$('local-pen-down').value=up;
+    error='';saveHeights();paint();
+    $('local-pen-note').textContent=`Swapped: up ${down}%, down ${up}%. No movement was sent. Click Raise pen to test.`;
+  });
   for (const name of ['start','pause','resume','home','clear']) $(`local-${name}`).addEventListener('click',()=>action(name,{id:state?.current?.id,index:state?.current?.index}));
   $('local-source').addEventListener('change',()=>{
     $('local-test-note').hidden=$('local-source').value!=='test';
     paint();
   });
-  for (const id of ['machine-model','local-port','local-speed-down','local-speed-up','local-pen-up','local-pen-down']) $(id).addEventListener('change',paint);
+  for (const id of ['local-pen-up','local-pen-down']) $(id).addEventListener('change',()=>{saveHeights();paint();});
+  for (const id of ['machine-model','local-port','local-speed-down','local-speed-up']) $(id).addEventListener('change',paint);
   paint();
   if (local) refresh();
   return {drawingChanged:paint,useGuide(svg,model){

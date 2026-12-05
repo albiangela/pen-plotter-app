@@ -38,8 +38,8 @@ class Machine:
             value = getattr(self, name)
             if not isinstance(value, int) or not 0 <= value <= 100:
                 raise ValueError(f'{name} must be an integer from 0 to 100.')
-        if self.pen_pos_up <= self.pen_pos_down:
-            raise ValueError('Calibrate pen-up above pen-down before plotting.')
+        if self.pen_pos_up == self.pen_pos_down:
+            raise ValueError('Choose different pen-up and pen-down positions. Either numeric order is supported.')
 
 
 def validate_svg(svg, machine):

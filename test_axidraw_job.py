@@ -123,7 +123,7 @@ class AxiDrawJobTests(unittest.TestCase):
             with self.subTest(svg=svg), self.assertRaises(ValueError):
                 app.estimate(svg, app.Machine(), self.factory)
         for machine in (app.Machine(model='unknown'), app.Machine(speed_pendown=101),
-                        app.Machine(pen_pos_up=20, pen_pos_down=40)):
+                        app.Machine(pen_pos_up=20, pen_pos_down=20)):
             with self.assertRaises(ValueError):
                 app.estimate(SVG, machine, self.factory)
         self.assertEqual(self.drivers, [])
@@ -154,6 +154,23 @@ class AxiDrawJobTests(unittest.TestCase):
                 self.jobs.start(SVG, app.Machine())
                 messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
             self.assertEqual('Pass completed.' in messages, code == 0)
+
+    def test_inverted_servo_positions_apply_to_controls_plot_and_resume(self):
+        machine = app.Machine(pen_pos_up=30, pen_pos_down=60)
+        for down, command in ((False, 'raise_pen'), (True, 'lower_pen')):
+            self.jobs.pen(machine, down=down)
+            self.assertEqual(self.drivers[-1].options.manual_cmd, command)
+            self.assertEqual(self.drivers[-1].options.pen_pos_up, 30)
+            self.assertEqual(self.drivers[-1].options.pen_pos_down, 60)
+        self.code = 102
+        job = self.jobs.start(SVG, machine)
+        self.assertEqual(job['status'], 'paused')
+        self.assertEqual(job['machine']['pen_pos_up'], 30)
+        self.assertEqual(job['machine']['pen_pos_down'], 60)
+        self.code = 0
+        self.jobs.continue_job(job['id'])
+        self.assertEqual(self.drivers[-1].options.pen_pos_up, 30)
+        self.assertEqual(self.drivers[-1].options.pen_pos_down, 60)
 
 
 if __name__ == '__main__':

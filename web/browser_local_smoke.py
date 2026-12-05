@@ -47,6 +47,21 @@ async def main():
                     assert factory.drivers[-1].options.pen_pos_down == 25
                     assert studio.current is None
                     assert all(d.options.mode == 'manual' for d in factory.drivers)
+                    before_swap = len(factory.drivers)
+                    await page.locator('#local-swap-pen').click()
+                    assert await page.locator('#local-pen-up').input_value() == '25'
+                    assert await page.locator('#local-pen-down').input_value() == '65'
+                    assert len(factory.drivers) == before_swap  # Swapping is configuration only.
+                    await page.reload()
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    await page.wait_for_function("document.querySelector('#local-pen-up').value === '25'")
+                    assert await page.locator('#local-pen-down').input_value() == '65'
+                    assert len(factory.drivers) == before_swap  # Reloading never moves hardware.
+                    await page.locator('#local-raise').click()
+                    await page.wait_for_function("!document.querySelector('#local-raise').disabled")
+                    assert factory.drivers[-1].options.manual_cmd == 'raise_pen'
+                    assert factory.drivers[-1].options.pen_pos_up == 25
+                    assert factory.drivers[-1].options.pen_pos_down == 65
                     await page.screenshot(path=str(artifacts/'pen-controls.png'))
                     before_estimate = len(factory.drivers)
                     await page.locator('#local-source').select_option('test')
@@ -59,6 +74,8 @@ async def main():
                     assert len(factory.drivers) == before
                     await page.locator('#local-start').click()
                     await page.wait_for_function("document.querySelector('#local-job-status').textContent === 'All pen passes completed.'")
+                    assert factory.drivers[-1].options.pen_pos_up == 25
+                    assert factory.drivers[-1].options.pen_pos_down == 65
                     await page.locator('#local-clear').click()
                     await page.locator('#local-job').wait_for(state='hidden')
                     image=Image.new('RGB',(180,120),'white')
