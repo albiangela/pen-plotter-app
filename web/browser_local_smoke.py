@@ -117,6 +117,24 @@ async def main():
                     await page.locator('#local-job').wait_for(state='hidden')
                     await page.locator('#placement-open').click()
                     await page.locator('#placement-model').select_option('A3')
+                    await page.locator('#placement-labels').uncheck()
+                    outlines = await page.locator('#placement-formats input:checked').count()
+                    assert await page.locator('#placement-preview polyline').count() == outlines+4
+                    assert await page.locator('#placement-preview polyline[points="10,20 110,20"]').count() == 1
+                    await page.locator('#placement-ruler').uncheck()
+                    assert await page.locator('#placement-ruler-length').is_disabled()
+                    assert await page.locator('#placement-preview polyline').count() == outlines+1
+                    await page.locator('#placement-ruler').check()
+                    await page.locator('#placement-ruler-length').select_option('10')
+                    assert await page.locator('#placement-preview polyline[points="10,20 20,20"]').count() == 1
+                    assert await page.locator('#placement-preview polyline').count() == outlines+4
+                    async with page.expect_download() as downloaded:
+                        await page.locator('#placement-download').click()
+                    guide_path = artifacts/'guide-without-labels.svg'
+                    await (await downloaded.value).save_as(str(guide_path))
+                    guide_svg = guide_path.read_text()
+                    assert 'points="10,20 20,20"' in guide_svg
+                    assert guide_svg.count('<polyline') == outlines+4
                     await page.locator('#placement-send').click()
                     assert await page.locator('#local-source').input_value() == 'guide'
                     assert await page.locator('#machine-model').input_value() == 'A3'
@@ -124,6 +142,7 @@ async def main():
                     await page.locator('#local-start').wait_for(state='visible')
                     assert studio.current['title'] == 'A3 paper placement guide'
                     assert 'width="430mm"' in studio.current['passes'][0]['svg']
+                    assert studio.current['passes'][0]['svg'] == guide_svg
                     await page.set_viewport_size({'width':390,'height':844})
                     await page.screenshot(path=str(artifacts/'mobile-controls.png'),full_page=True)
                     assert await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
