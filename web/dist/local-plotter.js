@@ -12,7 +12,7 @@ export function splitPenSvg(svg, name) {
 }
 
 export function setupLocalPlotter({getDrawing,setStage}) {
-  let state, token, sending=false, guide, timer, error='', calibrationKey=null;
+  let state, token, sending=false, guide, timer, error='', calibrationKey=null, distanceKey=null;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('local-setup').hidden = local;
   $('local-controls').hidden = !local;
@@ -20,10 +20,17 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   function machine() {
     return {model:$('machine-model').value,port:$('local-port').value || null,
       speed_pendown:$('local-speed-down').valueAsNumber,speed_penup:$('local-speed-up').valueAsNumber,
-      pen_pos_up:$('local-pen-up').valueAsNumber,pen_pos_down:$('local-pen-down').valueAsNumber};
+      pen_pos_up:$('local-pen-up').valueAsNumber,pen_pos_down:$('local-pen-down').valueAsNumber,
+      distance_scale:$('local-distance-scale').valueAsNumber/100};
+  }
+  function selectedPort() {return $('local-port').value || (state?.ports.length===1 ? state.ports[0].path : null);}
+  function restoreDistance() {
+    const port=selectedPort(), saved=state?.distance_scales?.[port] ?? 1, key=JSON.stringify([port,saved]);
+    if (key===distanceKey) return;
+    distanceKey=key;$('local-distance-scale').value=Number((saved*100).toFixed(2));
   }
   function penProfileKey() {
-    const port=$('local-port').value || (state?.ports.length===1 ? state.ports[0].path : null);
+    const port=selectedPort();
     return port ? 'photo-ink-pen-v1:'+JSON.stringify([$('machine-model').value,port]) : null;
   }
   function validHeights(up,down) {
@@ -73,17 +80,23 @@ export function setupLocalPlotter({getDrawing,setStage}) {
         $('local-port').dataset.ports=signature;
       }
     }
-    for (const id of ['local-port','local-speed-down','local-speed-up','local-pen-up','local-pen-down','local-source']) $(id).disabled=Boolean(busy || active);
+    for (const id of ['local-port','local-speed-down','local-speed-up','local-pen-up','local-pen-down','local-distance-scale','local-source']) $(id).disabled=Boolean(busy || active);
     $('machine-model').disabled=Boolean(busy || active);
     if (active) {
       calibrationKey=null;
+      distanceKey=null;
       $('machine-model').value=job.machine.model;
       $('local-port').value=job.machine.port || '';
       for (const [id,key] of [['local-speed-down','speed_pendown'],['local-speed-up','speed_penup'],['local-pen-up','pen_pos_up'],['local-pen-down','pen_pos_down']]) $(id).value=job.machine[key];
-    } else if (!busy) restoreHeights();
+      $('local-distance-scale').value=Number(((job.machine.distance_scale ?? 1)*100).toFixed(2));
+    } else if (!busy) {restoreHeights();restoreDistance();}
+    const scale=machine().distance_scale, savedScale=state?.distance_scales?.[selectedPort()] ?? 1;
+    const unsavedScale=Math.abs(scale-savedScale)>0.000001 || !Number.isFinite(scale);
+    $('local-save-scale').disabled=Boolean(!usb || busy || active || !Number.isFinite(scale) || scale<.5 || scale>2);
+    $('local-scale-note').textContent=active ? `This job uses ${$('local-distance-scale').value}% distance calibration. Settings are fixed until it finishes or is cleared.` : unsavedScale ? 'Save this calibration before estimating or sending a new job.' : `Saved distance calibration: ${Number((savedScale*100).toFixed(2))}%. SVG page dimensions stay unchanged.`;
     $('local-swap-pen').disabled=Boolean(busy || active);
-    $('local-estimate').disabled=Boolean(!state?.driver || busy || active || !readySource());
-    $('local-send').disabled=Boolean(!usb || busy || active || !readySource());
+    $('local-estimate').disabled=Boolean(!state?.driver || busy || active || unsavedScale || !readySource());
+    $('local-send').disabled=Boolean(!usb || busy || active || unsavedScale || !readySource());
     $('local-raise').disabled=$('local-lower').disabled=Boolean(!usb || busy || active);
     $('placement-send').disabled=Boolean(!usb || busy || active);
     $('local-job').hidden=!job;
@@ -143,6 +156,8 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   $('local-refresh').addEventListener('click',()=>{error='';refresh();});
   $('local-raise').addEventListener('click',()=>action('pen-up',{machine:machine()}));
   $('local-lower').addEventListener('click',()=>action('pen-down',{machine:machine()}));
+  $('local-distance-scale').addEventListener('input',paint);
+  $('local-save-scale').addEventListener('click',()=>action('calibration',{machine:machine()}));
   $('local-swap-pen').addEventListener('click',()=>{
     const up=$('local-pen-up').valueAsNumber,down=$('local-pen-down').valueAsNumber;
     if (!validHeights(up,down)) {error='Enter two different whole-number positions from 0 to 100 before swapping.';paint();return;}

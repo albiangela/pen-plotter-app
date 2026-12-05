@@ -41,6 +41,13 @@
           <details class="command-details"><summary>Drawing speed & setup</summary><p class="hint">Place the carriage at home and secure the sheet before starting a drawing. Check that the raised pen clears the paper and the lowered pen rests lightly on it. Speeds are driver percentages.</p>
             <div class="field-pair"><label class="field">Drawing speed<input id="local-speed-down" type="number" min="1" max="100" value="15"></label><label class="field">Travel speed<input id="local-speed-up" type="number" min="1" max="100" value="40"></label></div>
           </details>
+          <div class="pen-controls" role="group" aria-label="Distance calibration">
+            <h3>Distance calibration</h3>
+            <label class="field">Motor distance (%)<input id="local-distance-scale" type="number" min="50" max="200" step="0.01" value="100"></label>
+            <button id="local-save-scale" type="button">Save for this USB device</button>
+            <p class="hint" id="local-scale-note" aria-live="polite">100% uses the standard AxiDraw calibration.</p>
+            <p class="hint">If a 100 mm ruler measures 80 mm at 100%, use 125%. This adjusts both axes. Saving sends no movement. Start a new 20 mm test square and measure both sides before a full drawing.</p>
+          </div>
           <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option></select></label>
           <p class="hint" id="local-test-note" hidden>The test draws a 20 × 20 mm square with diagonals, 20 mm from the starting corner. Use scrap paper. No photo is needed.</p>
           <div class="local-buttons"><button id="local-estimate" disabled>Estimate</button><button class="primary" id="local-send" disabled>Send to AxiDraw</button></div>

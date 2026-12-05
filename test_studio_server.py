@@ -171,6 +171,27 @@ class StudioTests(unittest.TestCase):
             self.studio.run_pass('stale-job-id', pass_index=0)
         self.assertEqual(self.factory.drivers, [])
 
+    def test_distance_calibration_is_saved_per_device_without_motion_and_frozen_per_job(self):
+        data = plan()
+        data['machine']['distance_scale'] = 1.25
+        self.studio.calibrate(data)
+        self.assertEqual(self.factory.drivers, [])
+        self.assertEqual(self.studio.state()['distance_scales'], {'fake-usb': 1.25})
+        recovered = Studio(self.tmp.name, self.factory, fake_devices)
+        self.assertEqual(recovered.state()['distance_scales'], {'fake-usb': 1.25})
+        snapshot = recovered.state()
+        snapshot['distance_scales']['fake-usb'] = 2
+        self.assertEqual(recovered.state()['distance_scales']['fake-usb'], 1.25)
+        self.studio.prepare(data)
+        with self.assertRaises(RuntimeError):
+            self.studio.calibrate(dict(machine=dict(distance_scale=1)))
+        self.studio.run_pass(self.studio.current['id'], pass_index=0)
+        self.finish()
+        self.assertEqual(self.factory.drivers[-1].params.native_res_factor, 1270.)
+        self.assertEqual(self.studio.current['machine']['distance_scale'], 1.25)
+        with self.assertRaises(RuntimeError):
+            self.studio.calibrate(dict(machine=dict(port='different-usb', distance_scale=1.5)))
+
     def test_restart_after_completed_driver_checkpoint_waits_for_next_pen(self):
         self.studio.prepare(plan())
         identifier = self.studio.state()['current']['id']

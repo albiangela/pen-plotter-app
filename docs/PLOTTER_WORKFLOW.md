@@ -78,6 +78,12 @@ All rectangles share the machine home corner. Position the actual paper with its
 
 The local helper automatically rotates portrait artwork to this landscape machine footprint. This changes the artwork orientation on the sheet without changing the guide’s physical paper dimensions. If using different plotting software, keep the same origin, scale, and rotation settings. The placement guide is a paper reference; it does not mechanically home or calibrate the machine.
 
+## Correct a measured distance mismatch
+
+In the local studio, open **Plot & export → Distance calibration**. The default **Motor distance** is **100%**. If the 100 mm ruler measures 80 mm, set **125%** (`100 ÷ 80 × 100`) and click **Save for this USB device**. For a later adjustment, use `new percentage = current percentage × intended length ÷ measured length`. Calibration applies equally to both axes and is saved locally for the selected USB port; reconnecting at a different port may require selecting the calibration again. Saving does not open USB or move the machine.
+
+Start a new **Machine test · 20 mm square** and measure both sides before plotting a full guide. A uniform correction is appropriate when both axes have the same proportional error; unequal or inconsistent errors need further diagnosis. The SVG dimensions and paper limits stay unchanged: the local driver adjusts motor steps per millimetre, with speed and acceleration limits reduced when necessary. Queued and paused jobs retain their original calibration for every pen pass and resume. Finish or clear an old job before sending a newly calibrated one. Command-line jobs use an explicit `--distance-scale 1.25` for the same 125% correction; the browser's saved USB profile is not automatically applied to CLI jobs.
+
 ## Install local plotting support
 
 Use Python 3.10–3.12 for the optional official API. In the repository's virtual environment:

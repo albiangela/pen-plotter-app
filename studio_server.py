@@ -76,6 +76,10 @@ class Studio:
         self.jobs = Jobs(self.directory, factory, keyboard_pause=False,
                          pause_event=self.pause_event, on_save=self._job_saved)
         self.state_file = self.directory / 'studio-current.json'
+        self.calibration_file = self.directory / 'distance-calibration.json'
+        self.distance_scales = json.loads(self.calibration_file.read_text()) if self.calibration_file.exists() else {}
+        for scale in self.distance_scales.values():
+            Machine(distance_scale=scale).validate()
         if self.state_file.exists():
             self.current = json.loads(self.state_file.read_text())
             if self.current and self.current['status'] == 'running':
@@ -111,6 +115,7 @@ class Studio:
             # Return snapshots: the HTTP encoder runs outside this lock.
             return json.loads(json.dumps(dict(**info, busy=self.busy, operation=self.operation,
                                              pause_requested=self.pause_event.is_set() and self.busy,
+                                             distance_scales=self.distance_scales,
                                              current=current, estimation=self.estimation, error=self.error)))
 
     def _idle(self):
@@ -129,6 +134,19 @@ class Studio:
         if len(ports) != 1:
             raise RuntimeError('Connect one AxiDraw by USB, or select its port when several are connected.')
         return Machine(**{**asdict(machine), 'port': ports[0]})
+
+    def calibrate(self, data):
+        machine = Machine(**data.get('machine', {}))
+        machine.validate()
+        with self.lock:
+            self._idle()
+            if self.current and self.current['status'] in ACTIVE:
+                raise RuntimeError('Finish or clear the current job before changing distance calibration.')
+            machine = self._resolve_device(machine)
+            scales = {**self.distance_scales, machine.port: machine.distance_scale}
+            atomic_text(self.calibration_file, json.dumps(scales, indent=2))
+            self.distance_scales = scales
+            self.error = None
 
     def _launch(self, operation, work):
         self._idle()
@@ -309,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 studio.estimate(data)
             elif action == '/api/prepare':
                 studio.prepare(data)
+            elif action == '/api/calibration':
+                studio.calibrate(data)
             elif action in ('/api/start', '/api/resume', '/api/home'):
                 studio.run_pass(data.get('id'), {'/api/start': 'plot', '/api/resume': 'resume', '/api/home': 'home'}[action], pass_index=data.get('index'))
             elif action == '/api/pause':

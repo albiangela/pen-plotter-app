@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 import re
 import threading
+from types import SimpleNamespace
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -26,6 +27,7 @@ class Machine:
     speed_penup: int = 75
     pen_pos_up: int = 60
     pen_pos_down: int = 30
+    distance_scale: float = 1.0
 
     def validate(self):
         if self.model not in ('A4', 'A3'):
@@ -40,6 +42,9 @@ class Machine:
                 raise ValueError(f'{name} must be an integer from 0 to 100.')
         if self.pen_pos_up == self.pen_pos_down:
             raise ValueError('Choose different pen-up and pen-down positions. Either numeric order is supported.')
+        if (isinstance(self.distance_scale, bool) or not isinstance(self.distance_scale, (int, float)) or
+                not math.isfinite(self.distance_scale) or not .5 <= self.distance_scale <= 2):
+            raise ValueError('Distance calibration must be from 50% to 200% (scale 0.5 to 2).')
 
 
 def validate_svg(svg, machine):
@@ -82,8 +87,17 @@ def prepare_driver(svg, machine, factory, *, preview=False, mode='plot'):
     ad.plot_setup(svg)
     ad.options.model = {'A4': 1, 'A3': 2}[machine.model]
     for key, value in asdict(machine).items():
-        if key != 'model' and value is not None:
+        if key not in ('model', 'distance_scale') and value is not None:
             setattr(ad.options, key, value)
+    if machine.distance_scale != 1:
+        # Driver defaults are a shared module: isolate each job's calibration.
+        ad.params = SimpleNamespace(**vars(ad.params))
+        ad.params.native_res_factor *= machine.distance_scale
+        for key in ('max_step_dist_lr', 'max_step_dist_hr'):
+            setattr(ad.params, key, getattr(ad.params, key) / machine.distance_scale)
+        # More steps/mm must not increase the existing motor step-rate/acceleration limits.
+        for key in ('speed_lim_xy_lr', 'speed_lim_xy_hr', 'accel_rate', 'accel_rate_pu'):
+            setattr(ad.params, key, getattr(ad.params, key) / max(1, machine.distance_scale))
     ad.options.preview = preview
     ad.options.mode = mode
     ad.options.auto_rotate = True
@@ -248,6 +262,8 @@ def main():
         p.add_argument('--speed-penup', type=int, default=75)
         p.add_argument('--pen-pos-up', type=int, default=60)
         p.add_argument('--pen-pos-down', type=int, default=30)
+        p.add_argument('--distance-scale', type=float, default=1.0,
+                       help='Motor distance calibration multiplier, e.g. 1.25 for 125%%; SVG sizes stay unchanged.')
     for command in ('resume', 'home', 'status'):
         sub.add_parser(command).add_argument('job_id')
     args = parser.parse_args()

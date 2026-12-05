@@ -63,6 +63,17 @@ async def main():
                     assert factory.drivers[-1].options.pen_pos_up == 25
                     assert factory.drivers[-1].options.pen_pos_down == 65
                     await page.screenshot(path=str(artifacts/'pen-controls.png'))
+                    before_calibration = len(factory.drivers)
+                    await page.locator('#local-distance-scale').fill('125')
+                    assert await page.locator('#local-send').is_disabled()
+                    await page.locator('#local-save-scale').click()
+                    await page.wait_for_function("document.querySelector('#local-scale-note').textContent.includes('Saved distance calibration: 125%')")
+                    assert len(factory.drivers) == before_calibration  # Saving cannot move hardware.
+                    assert studio.state()['distance_scales'] == {'fake-usb': 1.25}
+                    await page.reload()
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    await page.wait_for_function("document.querySelector('#local-distance-scale').value === '125'")
+                    assert len(factory.drivers) == before_calibration
                     before_estimate = len(factory.drivers)
                     await page.locator('#local-source').select_option('test')
                     await page.locator('#local-estimate').click()
@@ -76,6 +87,8 @@ async def main():
                     await page.wait_for_function("document.querySelector('#local-job-status').textContent === 'All pen passes completed.'")
                     assert factory.drivers[-1].options.pen_pos_up == 25
                     assert factory.drivers[-1].options.pen_pos_down == 65
+                    assert studio.current['machine']['distance_scale'] == 1.25
+                    assert factory.drivers[-1].params.native_res_factor == 1270.
                     await page.locator('#local-clear').click()
                     await page.locator('#local-job').wait_for(state='hidden')
                     image=Image.new('RGB',(180,120),'white')
@@ -95,6 +108,8 @@ async def main():
                     factory.release.clear()
                     await page.locator('#local-start').click()
                     await page.locator('#local-pause').wait_for(state='visible')
+                    assert await page.locator('#local-distance-scale').is_disabled()
+                    assert await page.locator('#local-save-scale').is_disabled()
                     await page.locator('#local-pause').click()
                     await page.locator('#local-resume').wait_for(state='visible')
                     saved_job = studio.current['passes'][0]['job_id']
@@ -108,6 +123,7 @@ async def main():
                     await page.locator('#local-resume').click()
                     await page.wait_for_function("document.querySelector('#local-start').textContent === 'Pen loaded — start pass 2' && !document.querySelector('#local-start').hidden")
                     before = len(factory.drivers)
+                    assert factory.drivers[-1].params.native_res_factor == 1270.
                     await asyncio.sleep(.2)
                     assert len(factory.drivers) == before
                     await page.screenshot(path=str(artifacts/'pen-change.png'))
@@ -138,6 +154,7 @@ async def main():
                     await page.locator('#placement-send').click()
                     assert await page.locator('#local-source').input_value() == 'guide'
                     assert await page.locator('#machine-model').input_value() == 'A3'
+                    assert await page.locator('#local-distance-scale').input_value() == '125'
                     await page.locator('#local-send').click()
                     await page.locator('#local-start').wait_for(state='visible')
                     assert studio.current['title'] == 'A3 paper placement guide'

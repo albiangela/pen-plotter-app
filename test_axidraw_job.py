@@ -1,5 +1,6 @@
 """Exercise plotting state with a fake driver; these tests never touch hardware."""
 from pathlib import Path
+import importlib.util
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -15,6 +16,9 @@ HOMED = SVG.replace('</svg>', '<g id="saved-driver-home"/></svg>')
 class FakeDriver:
     def __init__(self, code=0, output=PAUSED):
         self.options = SimpleNamespace()
+        self.params = SimpleNamespace(native_res_factor=1016., max_step_dist_lr=.000696,
+                                      max_step_dist_hr=.000348, speed_lim_xy_lr=15.,
+                                      speed_lim_xy_hr=8.6979, accel_rate=40., accel_rate_pu=60.)
         self.errors = SimpleNamespace(code=code)
         self.output = output
         self.time_estimate = 4.5
@@ -171,6 +175,59 @@ class AxiDrawJobTests(unittest.TestCase):
         self.jobs.continue_job(job['id'])
         self.assertEqual(self.drivers[-1].options.pen_pos_up, 30)
         self.assertEqual(self.drivers[-1].options.pen_pos_down, 60)
+
+    def test_distance_calibration_is_frozen_without_resizing_svg_or_mutating_defaults(self):
+        shared = FakeDriver().params
+        def factory():
+            driver = self.factory()
+            driver.params = shared
+            return driver
+        jobs = app.Jobs(self.root, factory)
+        machine = app.Machine(model='A3', distance_scale=1.25)
+        self.code = 102
+        job = jobs.start(SVG, machine)
+        driver = self.drivers[-1]
+        self.assertEqual(driver.svg, SVG)
+        self.assertEqual(shared.native_res_factor, 1016.)
+        self.assertEqual(driver.params.native_res_factor, 1270.)
+        self.assertAlmostEqual(driver.params.speed_lim_xy_hr*1.25, shared.speed_lim_xy_hr)
+        self.assertEqual(job['machine']['distance_scale'], 1.25)
+        self.assertFalse(hasattr(driver.options, 'distance_scale'))
+        for home in (True, False):
+            self.code = 0
+            jobs.continue_job(job['id'], home=home)
+            self.assertEqual(self.drivers[-1].params.native_res_factor, 1270.)
+        normal = app.prepare_driver(SVG, app.Machine(), factory, preview=True)
+        self.assertEqual(normal.params.native_res_factor, 1016.)
+        for value in (0, -1, 2.01, None, '1.25', True, float('nan'), float('inf')):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                app.Machine(distance_scale=value).validate()
+
+    @unittest.skipUnless(importlib.util.find_spec('pyaxidraw'), 'Optional official driver not installed')
+    def test_official_motor_plan_corrects_both_axes_and_preserves_mm(self):
+        # Inspect actual planned motor steps in preview; prohibit any USB access.
+        from axidrawinternal import axidraw_conf
+        before = axidraw_conf.native_res_factor
+        for scale, expected in ((1., 8000), (1.25, 10000)):
+            for end in ('120,20', '20,120'):
+                svg = SVG.replace('20,20 40,20 40,40', '20,20 '+end)
+                with patch('serial.Serial', side_effect=AssertionError('Hardware access forbidden')):
+                    driver = app.prepare_driver(svg, app.Machine(model='A3', distance_scale=scale),
+                                                app.official_driver, preview=True)
+                    moves = []
+                    def collect(ad, move):
+                        if not ad.pen.phys.z_up:
+                            moves.append(move[1])
+                    driver.preview.log_sm_move = collect
+                    driver.plot_run()
+                self.assertEqual(driver.errors.code, 0)
+                for motor in (0, 1):
+                    self.assertEqual(abs(sum(move[motor] for move in moves)), expected)
+                    self.assertTrue(all(abs(move[motor])/move[2]<driver.params.max_step_rate for move in moves))
+                paths = [path for layer in driver.digest.layers for path in layer.paths]
+                a, b = paths[0].subpaths[0][0], paths[0].subpaths[0][-1]
+                self.assertAlmostEqual(((b[0]-a[0])**2+(b[1]-a[1])**2)**.5*25.4, 100., places=4)
+        self.assertEqual(axidraw_conf.native_res_factor, before)
 
 
 if __name__ == '__main__':
