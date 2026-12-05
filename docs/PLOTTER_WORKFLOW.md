@@ -1,0 +1,142 @@
+# From the studio to an AxiDraw A4/A3
+
+The studio runs in two ways. The public GitHub Pages edition creates drawings and downloads SVGs. Run `studio_server.py` on your computer to use the same interface with **Send to AxiDraw**, pen controls, estimation, pause/resume, and prompts between colors. The local server calls the official AxiDraw Python API through `axidraw_job.py`; your browser does not implement a USB driver.
+
+## What to learn from PlotterForge
+
+The reference is [AdrienLF/plotterforge](https://github.com/AdrienLF/plotterforge), reviewed at commit [`35a287f`](https://github.com/AdrienLF/plotterforge/tree/35a287f03ca17d63a63be1773406d23471e8964b).
+
+Its useful separation is:
+
+```text
+Image and style → page geometry → pen passes → frozen job → device driver
+                                       ↓             ↓
+                                   SVG export    progress / resume
+```
+
+| Read this source | What it teaches | How Photo / Ink applies it |
+| --- | --- | --- |
+| [PlotterPanel.svelte](https://github.com/AdrienLF/plotterforge/blob/35a287f03ca17d63a63be1773406d23471e8964b/frontend/src/components/panels/PlotterPanel.svelte) | Keep estimates, preview, machine setup, and pen timing distinct. | The Plot stage reviews geometry, page size, and pen passes; the guide explains local setup. |
+| [plotter/jobs.py](https://github.com/AdrienLF/plotterforge/blob/35a287f03ca17d63a63be1773406d23471e8964b/plotter/jobs.py) | Freeze job inputs and save progress separately from the editable artwork. | Each local job stores its source SVG, machine settings, status, and returned driver data. |
+| [plotter/worker.py](https://github.com/AdrienLF/plotterforge/blob/35a287f03ca17d63a63be1773406d23471e8964b/plotter/worker.py) | Treat pen changes and stopping as job state transitions. | The local studio freezes a job and waits for a new Start pass action after every color. |
+| [plotter/grbl.py](https://github.com/AdrienLF/plotterforge/blob/35a287f03ca17d63a63be1773406d23471e8964b/plotter/grbl.py) | Give the device one owner and handle errors and timeouts at the transport boundary. | The local helper uses a process lock and delegates USB transport to `pyaxidraw`. |
+
+PlotterForge's driver sends GRBL G-code. Your AxiDraw uses a different controller protocol. Its homing, pen-Z commands, and reset bytes should not be transplanted into an AxiDraw driver. Use the [official AxiDraw Python API](https://axidraw.com/doc/py_api/) for SVG plotting, calibrated pen controls, preview, and resume.
+
+One detail to watch when studying any controller: a command being accepted is not always proof that the carriage has finished moving. GRBL has a motion planner queue; its [interface documentation](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface) distinguishes responses and status reports. A durable resume checkpoint must represent confirmed physical progress. Our AxiDraw helper uses the driver's returned SVG instead of inventing a path counter.
+
+## Plot directly from the program
+
+After installing the optional driver below, start the studio once:
+
+```sh
+python studio_server.py --open
+```
+
+This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
+
+1. Connect the AxiDraw by USB and power, put the carriage at its starting corner, and secure the sheet. Open **Plot & export** and select A4 or A3. USB detection only lists devices; it does not move them. If several are connected, select the intended port.
+2. Open **Pen setup & speed**. Adjust the pen mounting and use **Raise pen / Lower pen** to check clearance and contact. Those two buttons physically move the pen holder.
+3. For a first test, choose **Machine test · 20 mm square** under **Drawing to send**. It needs no photo and draws a square with diagonals 20–40 mm from the starting corner. For artwork, choose **Current drawing**. **Paper guides → Use in local plotter** selects a guide instead.
+4. Click **Estimate** for an offline simulation. Click **Send to AxiDraw** to save a fixed copy of the selected drawing and settings. Sending alone does not move hardware.
+5. Load the indicated pen and click **Pen loaded — start pass 1**. After that pass finishes, the program asks for the next pen and waits for you to start it. The pen list shows completed, current, and pending passes.
+6. Use **Pause**, then **Resume this pen** or **Return home**. These use the driver's native pause/resume data. Pause is a request that takes effect at a driver boundary, not an instantaneous emergency stop; the physical pause button remains available.
+
+Editing a photo after sending cannot change the active job. Refreshing the page recovers its status without restarting it, although the original photo editor clears on reload. Model, port, speed, and pen settings remain fixed for that job. The selected USB port cannot silently change between colors. The status shows pass boundaries rather than an invented percentage of physical progress. An old estimate stays labelled with its original drawing name; re-estimate after editing.
+
+The queue and per-pass jobs are private files under `~/.photo-ink/`. A normal pause can resume, including after restarting the local server. A process crash, USB loss, or power loss is treated as interrupted unless the driver already saved a confirmed pause or completion. Restore the machine position before clearing an interrupted job and sending another. Return home before clearing a normally paused job. Use one studio at a time and do not operate it simultaneously from the CLI or another plotter program.
+
+## Prepare a page
+
+1. In **Photo**, choose your image and paper. Keep **A4** for the A4 machine; the A3 can also use smaller pages.
+2. In **Draw**, choose a style and tune it. **Ink & color layers** sets visible pen passes.
+3. In **Plot & export**, select the intended AxiDraw model and review the pass list and page dimensions.
+4. Download **All files**. For multiple colors, use the SVGs in `layers/` one at a time, keeping the sheet fixed between passes.
+
+The browser's draw/travel figures measure the prepared geometry. They omit the trip from home, trips between pen passes, acceleration, pen timing, and any reordering by another program. They are not a machine time estimate. For stippling, exported circles can be traced as tiny outlines by an SVG driver; a filled preview circle does not imply a native stationary pen tap. Test the pen and dot size on scrap paper.
+
+## When to change the pen
+
+Multi ink means one physical pen per color pass. **Plot & export** shows the order, color swatch, and SVG download for every nonempty visible layer. Two, three, and four colors follow the same procedure; hidden or empty layers are skipped and the remaining passes are numbered consecutively.
+
+1. Download **All files** and unzip it. Read `PEN_ORDER.txt`; `pen-plan.json` records the same ordered colors, mark counts, and filenames.
+2. Load the first pen and plot `layers/01_…svg` with your selected model and calibrated pen heights.
+3. Wait until the helper prints **Pass completed** and reports `"status": "completed"`. Let the raised pen stop before replacing it. Keep the sheet and carriage fixed and adjust the replacement pen to the same writing height.
+4. Plot the next numbered SVG. Repeat until the last pass finishes.
+
+A **paused**, **homed**, failed, or interrupted job is not a finished pass. Resume the same job after a normal pause; finish that color before moving on. The public website cannot observe USB. The local studio observes pass completion and prompts for each replacement pen; neither edition invents a live pen-change countdown. The combined `drawing.svg` plots all colors using the installed pen and contains no automatic pause commands. Use the individual SVGs for separate inks. Each preserves the complete original page and offsets, so do not crop or fit individual layers to their marks.
+
+## Draw a paper placement guide
+
+Open **Paper guides** in the top bar, without uploading a photo. Choose A4 or A3 and select your paper outlines. The initial selection includes the A-series sizes that fit and US Letter. B4/B5, US Legal, and 4 × 6, 5 × 7, and 8 × 10 inch photo sizes are also available. Oversized formats are disabled; Tabloid is 431.8 mm long and exceeds the nominal A3 travel of 430 mm.
+
+Download the guide SVG, estimate it with the matching machine, and plot it once on a fixed backing sheet using one fine pen. The optional size labels and 100 mm ruler are vector strokes, so they plot without installed fonts. Measure the ruler after plotting to verify scale. The full machine canvas is intentional: **do not resize, center, crop, or fit this SVG to the selected rectangles**.
+
+All rectangles share the machine home corner. Position the actual paper with its long edge along the long axis of the machine, matching the corresponding outline. The path centers are 0.1 mm inside the true paper boundary, keeping the A3 outline within the driver’s travel; a 0.2 mm pen puts the outside of its ink on the nominal paper edge. With a different pen width, allow for this small inset. Keep the machine and backing sheet fixed for subsequent artwork, and select the same paper size in **Photo & page**. Smaller sheets align at the shared corner, not at the center of the machine.
+
+The local helper automatically rotates portrait artwork to this landscape machine footprint. This changes the artwork orientation on the sheet without changing the guide’s physical paper dimensions. If using different plotting software, keep the same origin, scale, and rotation settings. The placement guide is a paper reference; it does not mechanically home or calibrate the machine.
+
+## Install local plotting support
+
+Use Python 3.10–3.12 for the optional official API. In the repository's virtual environment:
+
+```sh
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-axidraw.txt
+```
+
+The second file uses the vendor's official distribution URL. `axidraw_job.py` imports the driver only when an operation needs it; the drawing website and unit tests do not require a USB driver.
+
+**Machine model and USB port are separate choices.** `--model A4` chooses driver model 1; `--model A3` chooses model 2. If both machines are connected, choose the correct serial device using `--port /path/to/device` instead of relying on automatic device selection. List ports without moving anything using `python -m serial.tools.list_ports`.
+
+## Estimate first
+
+```sh
+python axidraw_job.py estimate drawing.svg --model A4
+```
+
+This calls the official driver with `preview=True`, so it does not connect to or move the plotter. It reports estimated seconds, drawing distance, total distance, and pen lifts. Change to `--model A3` for the larger machine. The helper accepts self-contained vector SVGs with dimensions in millimetres and rejects pages larger than the nominal model area (300 × 218 mm for A4; 430 × 297 mm for A3). This also permits Letter on A4 and Legal on A3. Geometry must remain inside the actual travel limits; ordinary drawing margins and the guide’s 0.1 mm inset provide clearance.
+
+AxiDraw speed values are driver percentages, not millimetres per second. Pen positions are servo settings, not physical heights. Defaults are starting settings, not a calibration for every pen.
+
+## Calibrate, then plot
+
+Secure the paper and place the carriage at the machine's normal starting corner following its setup instructions. Set the pen so that it clears the paper when raised and writes without excessive pressure when lowered. The following commands physically move the pen:
+
+```sh
+python axidraw_job.py pen-up --model A4 --pen-pos-up 60 --pen-pos-down 30
+python axidraw_job.py pen-down --model A4 --pen-pos-up 60 --pen-pos-down 30
+python axidraw_job.py pen-up --model A4 --pen-pos-up 60 --pen-pos-down 30
+```
+
+Replace those values with your calibrated settings. Then run one selected SVG:
+
+```sh
+python axidraw_job.py plot drawing.svg --model A4 --speed-pendown 25 --speed-penup 75 --pen-pos-up 60 --pen-pos-down 30
+```
+
+`plot` starts physical movement. It first saves a private job under `~/.photo-ink/jobs/` and prints its ID. It preserves the input SVG and chosen settings, enables keyboard pausing, and keeps the reviewed path order. Portrait pages use the official driver's automatic rotation; confirm the paper orientation before starting. The helper does not automatically unlock, home, or recalibrate the machine.
+
+## Pause, home, and resume
+
+Press the AxiDraw's physical pause button or Ctrl-C in the terminal running the job. The official API pauses at its supported boundary and returns an updated SVG containing resume information. The helper saves that SVG before marking the job paused.
+
+```sh
+python axidraw_job.py status JOB_ID
+python axidraw_job.py home JOB_ID
+python axidraw_job.py resume JOB_ID
+```
+
+Replace `JOB_ID` with the printed ID. `home` is optional and uses `res_home`; it saves the updated resume SVG before a subsequent `resume`. Resume uses `res_plot` with the same model, port, pen positions, and speeds. Do not move the paper or carriage by hand between these steps.
+
+A power loss, USB disconnect, or terminated process is not treated as an ordinary pause. Such jobs remain interrupted and are not automatically resumable. Inspect the machine state and the driver's recovery guidance before deciding how to continue. The physical pause button remains available. The local studio also has a Pause button; the public static edition has no live device controls.
+
+The helper's device lock coordinates Photo / Ink processes. Close other plotter software before using it: another application does not honor our lock. Job files contain artwork and should stay private; they are not published to GitHub.
+
+## Local connection implementation
+
+`studio_server.py` serves only `web/dist/` and listens on `127.0.0.1`. Device operations require the local page's origin and a session token; the server grants no cross-origin access. It rejects foreign Host headers and iframe embedding. No public endpoint or incoming-network binding is provided.
+
+The background worker runs one operation at a time and shares the CLI's device lock. Pen passes carry a job ID and pass index, so a stale or duplicate Start request cannot accidentally begin the next color. The queue keeps SVGs and settings fixed and uses the existing helper's durable per-pass resume files. Browser pausing relays to the installed official API's `transmit_pause_request` after the driver initializes its event; native keyboard signal handling is disabled in worker threads. This was checked against API 3.9.6. Drivers missing that pause interface are rejected before plotting.
+
+Automated HTTP and browser tests use fake drivers, including pause/resume, duplicate starts, reload recovery, missing USB devices, and color changes. Official-driver preview is also checked without opening USB. Physical behavior still needs validation with your machine and pen.

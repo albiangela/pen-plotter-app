@@ -1,0 +1,109 @@
+"""Exercise the full browser-to-local-server flow with simulated USB only."""
+import asyncio
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PIL import Image, ImageDraw
+from playwright.async_api import async_playwright
+from studio_server import Studio, StudioServer
+from test_studio_server import DriverFactory, fake_devices
+
+
+async def main():
+    artifacts = Path(tempfile.mkdtemp(prefix='photo-ink-local-browser-'))
+    errors = []
+    with tempfile.TemporaryDirectory() as state_dir:
+        factory = DriverFactory()
+        studio = Studio(state_dir, factory, fake_devices)
+        with StudioServer(0, studio) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                async with async_playwright() as playwright:
+                    browser = await playwright.chromium.launch(headless=True, **({'executable_path':os.environ['PHOTO_INK_CHROME']} if os.environ.get('PHOTO_INK_CHROME') else {}))
+                    page = await browser.new_page(viewport={'width':1440,'height':1000})
+                    page.on('pageerror', lambda e: errors.append(str(e)))
+                    await page.goto(f'http://127.0.0.1:{server.server_port}/')
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    await page.wait_for_function("document.querySelector('#local-status').textContent.includes('USB device detected')")
+                    await page.locator('#local-source').select_option('test')
+                    await page.locator('#local-estimate').click()
+                    await page.wait_for_function("document.querySelector('#local-estimation').textContent.includes('Last estimate')")
+                    assert all(d.options.preview for d in factory.drivers)
+                    before = len(factory.drivers)
+                    await page.locator('#local-send').click()
+                    await page.locator('#local-start').wait_for(state='visible')
+                    assert len(factory.drivers) == before
+                    await page.locator('#local-start').click()
+                    await page.wait_for_function("document.querySelector('#local-job-status').textContent === 'All pen passes completed.'")
+                    await page.locator('#local-clear').click()
+                    await page.locator('#local-job').wait_for(state='hidden')
+                    image=Image.new('RGB',(180,120),'white')
+                    draw=ImageDraw.Draw(image)
+                    draw.rectangle((10,10,75,110),fill=(20,40,60))
+                    draw.rectangle((90,10,165,110),fill=(160,170,180))
+                    data=io.BytesIO();image.save(data,format='PNG')
+                    await page.locator('#photo-input').set_input_files({'name':'test.png','mimeType':'image/png','buffer':data.getvalue()})
+                    await page.locator('#color-mode').select_option('bands')
+                    await page.locator('#layer-count').select_option('2')
+                    await page.wait_for_function("document.querySelector('#canvas-badge').textContent === 'Your drawing'",timeout=180000)
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    await page.locator('#local-source').select_option('drawing')
+                    await page.locator('#local-send').click()
+                    await page.locator('#local-start').wait_for(state='visible')
+                    assert len(studio.current['passes']) == 2
+                    factory.release.clear()
+                    await page.locator('#local-start').click()
+                    await page.locator('#local-pause').wait_for(state='visible')
+                    await page.locator('#local-pause').click()
+                    await page.locator('#local-resume').wait_for(state='visible')
+                    saved_job = studio.current['passes'][0]['job_id']
+                    await page.reload()
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    await page.locator('#local-resume').wait_for(state='visible')
+                    assert studio.current['passes'][0]['job_id'] == saved_job
+                    factory.release.set()
+                    await page.locator('#local-home').click()
+                    await page.wait_for_function("document.querySelector('#local-job-status').textContent.startsWith('Returned home')")
+                    await page.locator('#local-resume').click()
+                    await page.wait_for_function("document.querySelector('#local-start').textContent === 'Pen loaded — start pass 2' && !document.querySelector('#local-start').hidden")
+                    before = len(factory.drivers)
+                    await asyncio.sleep(.2)
+                    assert len(factory.drivers) == before
+                    await page.screenshot(path=str(artifacts/'pen-change.png'))
+                    await page.locator('#local-start').click()
+                    await page.wait_for_function("document.querySelector('#local-job-status').textContent === 'All pen passes completed.'")
+                    await page.locator('#local-clear').click()
+                    await page.locator('#local-job').wait_for(state='hidden')
+                    await page.locator('#placement-open').click()
+                    await page.locator('#placement-model').select_option('A3')
+                    await page.locator('#placement-send').click()
+                    assert await page.locator('#local-source').input_value() == 'guide'
+                    assert await page.locator('#machine-model').input_value() == 'A3'
+                    await page.locator('#local-send').click()
+                    await page.locator('#local-start').wait_for(state='visible')
+                    assert studio.current['title'] == 'A3 paper placement guide'
+                    assert 'width="430mm"' in studio.current['passes'][0]['svg']
+                    await page.set_viewport_size({'width':390,'height':844})
+                    await page.screenshot(path=str(artifacts/'mobile-controls.png'),full_page=True)
+                    assert await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                    await browser.close()
+            finally:
+                factory.release.set()
+                if studio.worker:
+                    studio.worker.join(3)
+                server.shutdown()
+                thread.join()
+    print(json.dumps(dict(page_errors=errors, simulated_driver=True, test_plot=True,
+                         two_pen_pause_home_resume=True, refresh_recovery=True, paper_guide=True,
+                         artifacts=str(artifacts))))
+    assert not errors
+
+
+asyncio.run(main())

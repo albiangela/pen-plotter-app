@@ -1,0 +1,249 @@
+"""Local control tests use fake drivers exclusively; never connect to USB."""
+import http.client
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+
+from studio_server import Studio, StudioServer
+from test_axidraw_job import FakeDriver, SVG, PAUSED
+
+
+class ControlledDriver(FakeDriver):
+    def __init__(self, factory):
+        super().__init__()
+        self.factory = factory
+        self.software_initiated_pause_event = None
+
+    def transmit_pause_request(self):
+        self.software_initiated_pause_event.set()
+
+    def plot_run(self, output=False):
+        self.calls.append(output)
+        if self.options.preview or self.options.mode == 'manual':
+            return self.output if output else None
+        self.software_initiated_pause_event = threading.Event()
+        while not self.factory.release.wait(.005):
+            if self.software_initiated_pause_event.is_set():
+                self.errors.code = 103
+                return PAUSED
+        self.errors.code = self.factory.code
+        return PAUSED
+
+
+class DriverFactory:
+    def __init__(self):
+        self.drivers = []
+        self.release = threading.Event()
+        self.release.set()
+        self.code = 0
+
+    def __call__(self):
+        driver = ControlledDriver(self)
+        self.drivers.append(driver)
+        return driver
+
+
+def fake_devices():
+    return dict(driver=True, ports=[dict(path='fake-usb', name='Simulated AxiDraw')])
+
+
+def plan(count=2):
+    return dict(title='Test drawing', machine=dict(model='A4', pen_pos_up=65, pen_pos_down=25),
+                passes=[dict(name=f'Pen {i+1}', color='#000000', svg=SVG) for i in range(count)])
+
+
+class StudioTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.factory = DriverFactory()
+        self.studio = Studio(self.tmp.name, self.factory, fake_devices)
+
+    def tearDown(self):
+        self.factory.release.set()
+        if self.studio.worker:
+            self.studio.worker.join(3)
+        self.tmp.cleanup()
+
+    def finish(self):
+        self.studio.worker.join(3)
+        self.assertFalse(self.studio.worker.is_alive())
+        return self.studio.state()
+
+    def test_prepare_is_motionless_and_each_color_requires_a_separate_start(self):
+        data = plan()
+        self.studio.prepare(data)
+        data['passes'][0]['svg'] = 'edited after sending'
+        state = self.studio.state()
+        self.assertEqual(self.factory.drivers, [])
+        self.assertNotIn('svg', state['current']['passes'][0])
+        self.assertEqual(state['current']['machine']['port'], 'fake-usb')
+        identifier = state['current']['id']
+        self.studio.run_pass(identifier, pass_index=0)
+        state = self.finish()
+        self.assertEqual(state['current']['status'], 'awaiting_pen')
+        self.assertEqual(state['current']['index'], 1)
+        self.assertEqual(len(self.factory.drivers), 1)
+        self.assertEqual(self.factory.drivers[0].svg, SVG)
+        self.assertFalse(self.factory.drivers[0].keyboard_pause)
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass(identifier, pass_index=0)  # Duplicate/stale start must not start pen two.
+        self.assertEqual(len(self.factory.drivers), 1)
+        self.studio.run_pass(identifier, pass_index=1)
+        state = self.finish()
+        self.assertEqual(state['current']['status'], 'completed')
+        self.assertEqual(len(self.factory.drivers), 2)
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass(identifier, pass_index=0)
+
+    def test_pause_resume_and_server_restart_keep_the_same_frozen_pass(self):
+        self.studio.prepare(plan())
+        identifier = self.studio.state()['current']['id']
+        self.factory.release.clear()
+        self.studio.run_pass(identifier, pass_index=0)
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass(identifier, pass_index=0)
+        self.studio.pause()  # Can arrive before plot_run has initialized its event.
+        state = self.finish()
+        self.assertEqual(state['current']['status'], 'paused')
+        self.assertEqual(state['current']['index'], 0)
+        job_id = state['current']['passes'][0]['job_id']
+        with self.assertRaises(RuntimeError):
+            self.studio.clear(identifier)
+        self.studio = Studio(self.tmp.name, self.factory, fake_devices)
+        self.assertEqual(self.studio.state()['current']['status'], 'paused')
+        self.factory.release.set()
+        self.studio.run_pass(identifier, 'home', pass_index=0)
+        self.assertEqual(self.finish()['current']['status'], 'homed')
+        self.studio.run_pass(identifier, 'resume', pass_index=0)
+        state = self.finish()
+        self.assertEqual(state['current']['status'], 'awaiting_pen')
+        self.assertEqual(state['current']['passes'][0]['job_id'], job_id)
+        self.assertEqual(self.factory.drivers[-1].options.pen_pos_up, 65)
+        self.assertEqual(self.factory.drivers[-1].options.mode, 'res_plot')
+
+    def test_disconnect_never_advances_to_another_pen_or_enables_resume(self):
+        self.studio.prepare(plan())
+        identifier = self.studio.state()['current']['id']
+        self.factory.code = 104
+        self.studio.run_pass(identifier, pass_index=0)
+        state = self.finish()
+        self.assertEqual(state['current']['status'], 'interrupted')
+        self.assertEqual(state['current']['index'], 0)
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass(identifier, 'resume', pass_index=0)
+
+    def test_validation_and_device_selection_precede_movement(self):
+        data = plan()
+        data['passes'][1]['svg'] = SVG.replace('297mm', '290mm')
+        with self.assertRaises(ValueError):
+            self.studio.prepare(data)
+        self.studio.devices = lambda: dict(driver=True, ports=[])
+        with self.assertRaises(RuntimeError):
+            self.studio.prepare(plan())
+        self.assertEqual(self.factory.drivers, [])
+        self.studio.estimate(plan())
+        state = self.finish()
+        self.assertEqual(state['estimation']['seconds'], 9)
+        self.assertTrue(all(d.options.preview for d in self.factory.drivers))
+
+    def test_missing_original_device_cannot_silently_switch_between_colors(self):
+        self.studio.prepare(plan())
+        identifier = self.studio.state()['current']['id']
+        self.studio.run_pass(identifier, pass_index=0)
+        self.finish()
+        self.studio.devices = lambda: dict(driver=True, ports=[dict(path='different-usb', name='Other')])
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass(identifier, pass_index=1)
+        self.assertEqual(len(self.factory.drivers), 1)
+        self.assertEqual(self.studio.state()['current']['status'], 'awaiting_pen')
+
+    def test_active_job_cannot_be_overwritten_or_recalibrated(self):
+        self.studio.prepare(plan())
+        with self.assertRaises(RuntimeError):
+            self.studio.prepare(plan())
+        with self.assertRaises(RuntimeError):
+            self.studio.pen(dict(machine={}))
+        with self.assertRaises(RuntimeError):
+            self.studio.run_pass('stale-job-id', pass_index=0)
+        self.assertEqual(self.factory.drivers, [])
+
+    def test_restart_after_completed_driver_checkpoint_waits_for_next_pen(self):
+        self.studio.prepare(plan())
+        identifier = self.studio.state()['current']['id']
+        self.studio.run_pass(identifier, pass_index=0)
+        self.finish()
+        self.studio.current['index'] = 0
+        self.studio.current['status'] = 'running'
+        self.studio._persist()  # A crash between saving the driver and updating the queue.
+        recovered = Studio(self.tmp.name, self.factory, fake_devices)
+        self.assertEqual(recovered.state()['current']['index'], 1)
+        self.assertEqual(recovered.state()['current']['status'], 'awaiting_pen')
+        self.assertEqual(len(self.factory.drivers), 1)
+
+    @unittest.skipUnless(importlib.util.find_spec('pyaxidraw'), 'Optional official driver not installed')
+    def test_official_api_runs_in_background_with_preview_forced_on(self):
+        from pyaxidraw.axidraw import AxiDraw
+        class PreviewOnly(AxiDraw):
+            def plot_run(self, output=False):
+                self.options.preview = True  # Never open USB, even for Jobs.start.
+                return super().plot_run(output)
+        self.studio = Studio(self.tmp.name, PreviewOnly, fake_devices)
+        self.studio.prepare(plan(1))
+        self.studio.run_pass(self.studio.state()['current']['id'], pass_index=0)
+        state = self.finish()
+        self.assertIsNone(state['error'])
+        self.assertEqual(state['current']['status'], 'completed')
+
+
+class HTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.factory = DriverFactory()
+        self.studio = Studio(self.tmp.name, self.factory, fake_devices)
+        self.server = StudioServer(0, self.studio)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.origin = f'http://127.0.0.1:{self.server.server_port}'
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        if self.studio.worker:
+            self.studio.worker.join(3)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        connection.request(method, path, body=body, headers=headers or {})
+        response = connection.getresponse()
+        result = response.status, response.read(), dict(response.getheaders())
+        connection.close()
+        return result
+
+    def test_static_scope_host_origin_and_token_guards(self):
+        code, content, headers = self.request('GET', '/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'name="photo-ink-local"', content)
+        self.assertEqual(headers['X-Frame-Options'], 'DENY')
+        self.assertEqual(self.request('GET', '/../axidraw_job.py')[0], 404)
+        self.assertEqual(self.request('GET', '/api/state', headers={'Host':'attacker.test'})[0], 403)
+        self.assertEqual(self.request('GET', '/api/state', headers={'Origin':'https://attacker.test'})[0], 403)
+        code, content, headers = self.request('GET', '/api/state')
+        self.assertEqual(code, 200)
+        self.assertNotIn('Access-Control-Allow-Origin', headers)
+        token = json.loads(content)['token']
+        valid = {'Origin':self.origin,'Content-Type':'application/json','X-Photo-Ink-Token':token}
+        for bad in ({}, {**valid,'Origin':'https://attacker.test'}, {**valid,'X-Photo-Ink-Token':'wrong'}, {**valid,'Content-Type':'text/plain'}):
+            self.assertEqual(self.request('POST','/api/prepare',json.dumps(plan()),bad)[0],403)
+        self.assertEqual(self.factory.drivers, [])
+        self.assertEqual(self.request('POST','/api/prepare',json.dumps(plan()),valid)[0],200)
+        self.assertEqual(self.factory.drivers, [])  # Sending a plan is not starting it.
+
+
+if __name__ == '__main__':
+    unittest.main()

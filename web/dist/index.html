@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Photo / Ink: a private, browser-local drawing studio. Nine styles, layered SVG, and an AxiDraw A4/A3 plotting workflow.">
+  <meta name="theme-color" content="#202126"><title>Photo / Ink — Plotter studio</title>
+  <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✳</span> Photo / Ink <span class="brand-tag">PLOTTER STUDIO</span></a>
+    <nav aria-label="Application"><label class="menu-button" for="photo-input">Open photo</label><button id="placement-open">Paper guides</button><button id="help-open">Help</button><a href="./plotter-guide.html">AxiDraw guide</a><a id="repo-link" hidden>GitHub</a><button id="share">Share</button></nav>
+    <span class="privacy-label">Photos stay on your device</span>
+  </header>
+  <nav class="workflow" aria-label="Workflow"><button data-stage="source" class="selected" aria-pressed="true"><span>1</span> Photo</button><button data-stage="generate" aria-pressed="false"><span>2</span> Draw</button><button data-stage="plot" aria-pressed="false"><span>3</span> Plot & export</button><span class="workflow-note" id="workflow-note">Choose a photo and set up your page.</span></nav>
+  <main class="studio">
+    <nav class="toolrail" aria-label="Workspace tools"><button data-stage="source" title="Photo" aria-label="Photo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 17 6-5 4 3 4-5 4 7"/></svg></button><button data-stage="generate" title="Draw" aria-label="Draw"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 17 12-12 3 3L8 20l-5 1Z"/></svg></button><button data-stage="plot" title="Plot and export" aria-label="Plot and export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8V3h14v5M5 17H3V9h18v8h-2M5 14h14v7H5Z"/></svg></button></nav>
+    <section class="workspace" aria-label="Drawing preview">
+      <div class="preview-toolbar"><div class="view-tabs" role="group" aria-label="Preview image"><button id="drawing-tab" class="selected" aria-pressed="true">Drawing</button><button id="photo-tab" aria-pressed="false">Original</button></div><span class="page-dimensions" id="page-dimensions">A4 · 297 × 210 mm</span><div class="preview-actions"><button id="pin" disabled title="Pin drawing for comparison">Compare</button><label><span class="visually-hidden">Preview zoom</span><select id="zoom"><option value="1">Fit · 100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option></select></label><button id="fit">Fit</button></div></div>
+      <div class="preview-stage" id="preview-stage"><div class="page-wrap" id="page-wrap"><div class="paper" id="paper-preview"><p class="empty-preview" id="empty-preview">Choose a photo to begin.</p><img id="drawing-image" alt="Your drawing" hidden><img id="photo-image" alt="Your original photo" hidden></div></div></div>
+      <div class="canvas-caption"><span id="canvas-label">YOUR DRAWING</span><span id="canvas-badge">Choose a photo</span></div>
+      <div class="drawing-info"><span id="drawing-stats">Nine drawing styles. One sheet of paper.</span><div id="layer-legend" class="layer-legend"></div></div>
+      <section class="comparison" id="comparison" hidden><div class="section-heading"><h2>Pinned comparison</h2><button id="clear-pin">Close</button></div><img id="pinned-image" alt="Pinned drawing"><p id="pinned-label"></p></section>
+    </section>
+    <aside class="controls" aria-label="Drawing controls"><div class="inspector-heading"><h1 id="inspector-title">Photo & page</h1><span>INSPECTOR</span></div>
+      <section class="plot-panel" id="local-panel" data-panels="plot">
+        <div class="section-heading"><h2>AxiDraw controls</h2><button id="local-refresh">Refresh</button></div>
+        <p class="hint" id="local-status" role="status">Checking local controls…</p>
+        <div id="local-setup"><p class="hint">Start the local studio once on the computer connected to your AxiDraw. Then send drawings and change pens from this interface.</p><pre>python studio_server.py</pre><a class="guide-link" href="http://127.0.0.1:8766/" target="_blank" rel="noopener">Open local studio</a></div>
+        <label class="field">AxiDraw model<select id="machine-model"><option value="A4">AxiDraw A4 / V3</option><option value="A3">AxiDraw A3</option></select></label>
+        <div id="local-controls" hidden>
+          <label class="field">USB device<select id="local-port"><option value="">Auto-detect one AxiDraw</option></select></label>
+          <details class="command-details"><summary>Pen setup & speed</summary><p class="hint">Place the carriage at home and secure the sheet before starting. Check that the raised pen clears the paper and the lowered pen rests lightly on it. Pen positions and speeds are driver percentages.</p>
+            <div class="field-pair"><label class="field">Pen up<input id="local-pen-up" type="number" min="1" max="100" value="60"></label><label class="field">Pen down<input id="local-pen-down" type="number" min="0" max="99" value="30"></label></div>
+            <div class="field-pair"><label class="field">Drawing speed<input id="local-speed-down" type="number" min="1" max="100" value="15"></label><label class="field">Travel speed<input id="local-speed-up" type="number" min="1" max="100" value="40"></label></div>
+            <div class="local-buttons"><button id="local-raise" disabled>Raise pen</button><button id="local-lower" disabled>Lower pen</button></div><p class="hint">These buttons physically move the pen holder.</p>
+          </details>
+          <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option></select></label>
+          <p class="hint" id="local-test-note" hidden>The test draws a 20 × 20 mm square with diagonals, 20 mm from the starting corner. Use scrap paper. No photo is needed.</p>
+          <div class="local-buttons"><button id="local-estimate" disabled>Estimate</button><button class="primary" id="local-send" disabled>Send to AxiDraw</button></div>
+          <p class="hint" id="local-estimation"></p>
+          <div id="local-job" class="local-job" hidden><h3 id="local-job-title"></h3><p id="local-job-status" role="status" aria-live="polite"></p><ol id="local-job-passes"></ol><div class="local-buttons"><button class="primary" id="local-start">Pen loaded — start pass 1</button><button id="local-pause">Pause</button><button id="local-resume">Resume this pen</button><button id="local-home">Return home</button><button id="local-clear">Clear job</button></div><p class="hint">Start and Resume move the machine. Pause waits for the driver to stop; the physical pause button is also available. Keep the sheet fixed between colors.</p></div>
+        </div>
+        <p id="local-error" class="local-error" role="alert" hidden></p>
+      </section>
+      <section class="plot-panel" data-panels="plot">
+        <div class="section-heading"><h2>Plot plan</h2><span class="subtle">Local AxiDraw workflow</span></div>
+        <p id="plan-message" class="hint">Generate a drawing to review its pen passes.</p>
+        <div class="plot-metrics"><div><span>Marks</span><strong id="plan-marks">—</strong></div><div><span>Pen passes</span><strong id="plan-passes">—</strong></div><div><span>Draw distance</span><strong id="plan-draw">—</strong></div><div><span>Travel between marks</span><strong id="plan-travel">—</strong></div></div>
+        <ol class="pen-passes" id="pen-passes"></ol>
+        <p class="hint" id="combined-note" hidden>The combined SVG draws every color with the installed pen. Use the individual SVG buttons or the numbered layers in All files for pen changes.</p>
+        <details class="command-details"><summary>When to change the pen</summary><p class="hint">Download All files and unzip it. PEN_ORDER.txt lists each pen and file. With the local helper installed and your pen calibrated, plot one layer at a time:</p><pre id="pen-command">python axidraw_job.py plot layers/01_ink.svg --model A4</pre><p class="hint">Wait for <code>status: completed</code> and the raised pen to stop. Change pens without shifting the sheet or carriage, then run the next numbered file. If paused, resume the same job before advancing. There is no timer or automatic color detection.</p></details>
+
+        <p class="hint" id="machine-fit">Choose the machine you will use.</p>
+        <p class="hint">The local studio sends these passes through USB. You can also download them for another plotting program.</p>
+        <a class="guide-link" href="./plotter-guide.html">Learn the A4/A3 plotting workflow</a>
+      </section>
+      <section class="download-panel" data-panels="plot"><h2>Export your drawing</h2><p class="hint">Use SVG for the plotter, PNG for a print, or all files for separate pen passes.</p><div class="download-buttons"><button class="download" id="download-svg" disabled>SVG</button><button class="download" id="download-png" disabled>PNG</button><button class="primary download" id="download-all" disabled>All files</button></div><details class="command-details"><summary>Estimate on your computer</summary><p class="hint">From the repository folder, after downloading the SVG:</p><pre id="estimate-command">python axidraw_job.py estimate drawing.svg --model A4</pre><p class="hint">Estimation does not move the plotter. See the guide for setup, calibrated pen heights, and resume.</p></details></section>
+
+
+      <section class="source-section" data-panels="source">
+        <div class="section-heading"><h2>Source image</h2></div>
+        <label class="upload" id="upload-zone" for="photo-input">
+          <img id="source-thumb" alt="Your selected photo" hidden>
+          <span><strong>Choose a photo</strong><small>or drop it here</small><span class="file-types">JPG, PNG, WebP · up to 20 MB</span></span>
+          <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden">
+        </label>
+        <div class="source-meta"><span id="source-name">No photo selected</span><span class="local-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Stays on your device</span></div>
+      </section>
+      <section class="method-section" data-panels="generate">
+        <div class="section-heading"><h2>Drawing style</h2><span class="subtle">9 ways to draw</span></div>
+        <div id="method-grid" class="method-grid" role="group" aria-label="Drawing style"></div>
+        <p id="method-description" class="method-description">Thousands of little dots. One completely new picture.</p>
+        <div class="preset-row" role="group" aria-label="Detail preset"><button data-preset="Minimal">Minimal</button><button data-preset="Balanced">Balanced</button><button data-preset="Detailed" class="selected" aria-pressed="true">Detailed</button></div>
+      </section>
+      <details class="control-section" data-panels="generate" open>
+        <summary>Fine tune <span id="preset-label">Detailed</span></summary>
+        <div class="detail-content" id="special-controls"></div>
+        <div class="detail-content" id="parameters"></div>
+      </details>
+      <details class="control-section" data-panels="generate plot" open>
+        <summary>Ink & color layers <span id="color-mode-label">Single ink</span></summary>
+        <div class="detail-content">
+          <label class="field">Color mode<select id="color-mode"><option value="single">Single ink</option><option value="subject">Subject + background</option><option value="bands">Tone layers</option></select></label>
+          <label class="color-row" id="single-ink-row"><span>Ink color</span><input id="ink-color" type="color" value="#1e293b" aria-label="Ink color"></label>
+          <div id="multi-color-controls" hidden>
+            <label class="field">Split from<select id="layer-source"><option value="auto">Automatic contrast</option><option value="brightness">Brightness</option><option value="darkness">Darkness</option><option value="saturation">Color saturation</option></select></label>
+            <label class="field" id="layer-count-row">Number of layers<select id="layer-count"><option>2</option><option selected>3</option><option>4</option></select></label>
+            <label class="slider-field" id="layer-cutoff-row"><span>Subject cutoff<output id="layer-cutoff-out">0.15</output></span><input id="layer-cutoff" type="range" min="0" max="1" step="0.01" value="0.15"></label>
+            <div id="layer-palette"></div>
+            <p class="hint">Colors follow photo tones. Uncheck a layer to hide it. Empty regions stay white.</p>
+          </div>
+        </div>
+      </details>
+      <details class="control-section" data-panels="source" open>
+        <summary>Photo adjustments</summary>
+        <div class="detail-content">
+          <label class="field">Working resolution<select id="resolution"><option value="600">Quick · 600 px</option><option value="1000" selected>Standard · 1000 px</option><option value="1800">Fine · 1800 px</option></select></label>
+          <label class="slider-field"><span>Brightness<output id="brightness-out">1.00</output></span><input id="brightness" type="range" min="0.25" max="2.5" step="0.05" value="1"></label>
+          <label class="slider-field"><span>Contrast<output id="contrast-out">1.00</output></span><input id="contrast" type="range" min="0.25" max="3" step="0.05" value="1"></label>
+          <label class="check-row"><input id="invert" type="checkbox">Invert photo tones</label>
+          <label class="field">Downsample<select id="downsample"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+          <p class="hint">Finer resolution adds detail and can take longer. Large photos are resized on your device.</p>
+        </div>
+      </details>
+      <details class="control-section" data-panels="source generate plot">
+        <summary>Paper & size <span id="paper-label">A4</span></summary>
+        <div class="detail-content">
+          <div class="field-pair"><label class="field">Paper<select id="paper"><option>A6</option><option>A5</option><option selected>A4</option><option>A3</option><option>A2</option><option>B4</option><option>B5</option><option value="letter">US Letter</option><option value="legal">US Legal</option><option value="tabloid">Tabloid</option><option value="4x6">4 × 6 in</option><option value="5x7">5 × 7 in</option><option value="8x10">8 × 10 in</option></select></label><label class="field">Orientation<select id="orientation"><option value="auto">Auto</option><option value="landscape" selected>Landscape</option><option value="portrait">Portrait</option></select></label></div>
+          <label class="slider-field"><span>Margin<output id="margin-out">15 mm</output></span><input id="margin" type="range" min="0" max="40" step="1" value="15"></label>
+          <label class="slider-field"><span id="stroke-label">Dot size<output id="stroke-out">0.45 mm</output></span><input id="stroke" type="range" min="0.1" max="1.5" step="0.05" value="0.45"></label>
+          <p class="hint">Downloads include the whole page, regardless of preview zoom. Dimensions are saved in millimetres.</p>
+        </div>
+      </details>
+
+      <div class="render-controls"><label class="check-row"><input id="auto-update" type="checkbox" checked>Update automatically</label><button class="primary" id="render" disabled>Preparing studio…</button></div>
+
+    </aside>
+  </main>
+  <footer class="statusbar"><div id="engine-status" role="status" aria-live="polite"><span class="spinner" id="status-spinner"></span><span id="status-message">Loading the drawing tools…</span><button id="retry" hidden>Retry</button></div><span>SVG in millimetres · Browser local</span></footer>
+  <dialog id="placement-dialog" aria-labelledby="placement-title">
+    <div class="dialog-heading"><div><h2 id="placement-title">Paper placement guides</h2><p class="hint">Draw these once on the backing paper. No photo needed.</p></div><button class="icon-button" id="placement-close" aria-label="Close paper guides">×</button></div>
+    <label class="field">Machine<select id="placement-model"><option value="A4">AxiDraw A4 / V3</option><option value="A3">AxiDraw A3</option></select></label>
+    <div class="placement-layout"><div><fieldset id="placement-formats"><legend>Paper outlines</legend></fieldset><label class="check-row"><input id="placement-labels" type="checkbox" checked>Draw size labels and a 100 mm ruler</label></div><div><div id="placement-preview" aria-label="Paper guide preview"></div><p class="hint" id="placement-summary" aria-live="polite"></p></div></div>
+    <p class="hint">All sizes share the home corner; place the long edge along the machine’s long axis. Keep the backing sheet and machine fixed. Use the same paper size for your artwork. Portrait artwork rotates automatically in the local helper.</p>
+    <p class="hint">Outlines are 0.1 mm inside each paper edge to stay within travel. Align to the outer edge of a fine 0.2 mm line. Plot at original size; do not resize or fit to page. Labels and the ruler are pen paths too.</p>
+    <div class="local-buttons"><button class="primary" id="placement-download">Download guide SVG</button><button id="placement-send" disabled>Use in local plotter</button></div><p class="hint">Estimate this SVG first with the selected machine, then plot it with one pen on your backing sheet.</p>
+  </dialog>
+  <dialog id="help-dialog"><div class="dialog-heading"><h2>A small studio. Lots to explore.</h2><button class="icon-button" id="help-close" aria-label="Close help">×</button></div><p>Choose your own photo to begin. Pick a style and tune it until it feels right.</p><div class="help-grid"><div><h3>Find your mark</h3><p>Stippling uses individual dots. Voronoi stippling relaxes them into more even spacing. Contours trace tones. Ridgelines and 3D views turn light into terrain. Hatching, circles, and scribbles add texture.</p></div><div><h3>Make it colorful</h3><p>Open Ink & color layers. Separate subject and background using a tone cutoff, or use up to four tone bands. Pick a color for each layer.</p></div><div><h3>Keep your originals private</h3><p>Photos are processed in this browser and are never uploaded by this app. Reloading clears them. The drawing tools download on your first visit.</p></div><div><h3>Take it to paper</h3><p>Set paper size and margins, then download SVG, PNG, or all files. The archive includes one SVG per visible color layer for separate pen passes. Dots are filled SVG circles.</p></div></div><p class="hint">Subject separation follows tones, so busy backgrounds may need tuning. 3D heights come from photo tones rather than measured scene depth. Higher detail takes longer; the page stays responsive while your drawing is built.</p><button class="primary" id="help-done">Let's make something</button></dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div><noscript><p>This studio needs JavaScript to process photos on your device.</p></noscript>
+</body></html>

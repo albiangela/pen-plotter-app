@@ -1,0 +1,8 @@
+{
+  "name": "photo-ink-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test_paper_guides.mjs"
+  }
+}

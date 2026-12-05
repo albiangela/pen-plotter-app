@@ -1,0 +1,79 @@
+# Photo / Ink
+
+Turn a photo into pen-and-ink artwork, with a browser studio, an interactive notebook, and a local AxiDraw A4/A3 workflow.
+
+[Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) · [GitHub Pages setup](docs/GITHUB_PAGES.md)
+
+The studio has a dark workspace, a large paper preview, and **Photo → Draw → Plot & export** stages, informed by [PlotterForge](https://github.com/AdrienLF/plotterforge). The Plot stage reviews the page, color passes, and drawing/travel distances before export. See [Acknowledgments](ACKNOWLEDGMENTS.md).
+
+- Nine drawing methods: topographic contours, channel outlines, ridgelines, angled 3D landscapes and city skylines, crosshatching, single point art (stippling), Voronoi stippling, circle halftones, and circle scribbles.
+- Single ink, separate subject/background colors, or two to four tone layers, with individual colors and visibility.
+- SVG and PNG downloads, plus a ZIP containing the drawing, settings, and registered SVGs for separate color passes.
+- Repeatable seeds, presets, paper sizes, margins, and pen widths.
+- Direct plotting from the local studio: official-driver estimation, pen controls, saved jobs, pause/resume, and a prompt before every color pass.
+
+The website processes images in your browser. The first visit downloads its Python drawing runtime; a connection to the runtime CDN is needed to initialize it. The notebook runs locally on your computer. No images or example artwork are bundled in this repository.
+
+## Run the notebook
+
+Use Python 3.10 or later. From the repository directory:
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt jupyterlab
+jupyter lab photo-plotters.ipynb
+```
+
+On Windows, activate with `.venv\Scripts\activate` instead. You can also open the notebook in VS Code and select the environment where you installed the requirements.
+
+Run the first two code cells to open the workbench. Choose your own photo using the path field or upload button, then choose a method and adjust its controls. Exports go into timestamped folders under `output/`.
+
+## Use the Python engine
+
+```python
+import photoplot as pp
+
+photo = pp.Photo("/path/to/your/photo.jpg")
+drawing = pp.point_art(photo, spacing=3, property="auto", seed=7)
+drawing = pp.color_layers(drawing, photo, mode="subject")
+drawing.save_svg("drawing.svg", stroke_mm=0.45)
+```
+
+For relaxed Voronoi dots, use `pp.voronoi_stipple(photo, n_points=2500, iterations=15, seed=7)`. See the [guide](GUIDE.md) for controls, 3D views, and color separation. Subject separation uses image tones; it is not semantic object detection. The 3D views derive artistic heights from image values.
+
+## Use your AxiDraw A4/A3
+
+Install the optional official driver in Python 3.10–3.12, then open the local studio:
+
+```sh
+python -m pip install -r requirements-axidraw.txt
+python studio_server.py --open
+```
+
+In **Plot & export**, choose your model and USB device. Use **Estimate**, then **Send to AxiDraw** and **Pen loaded — start pass**. The built-in 20 mm machine test works without a photo. Paper guides can also be sent directly. Estimation does not move hardware; Start, Resume, Return home, and pen controls do. The command-line helper remains available for exported SVGs. Read the [AxiDraw guide](docs/PLOTTER_WORKFLOW.md) for pen calibration, selecting a USB port, multi-color passes, and saved resume state. Job artwork stays under `~/.photo-ink/`.
+
+## Run or host the website
+
+```sh
+python -m http.server 8765 --directory web/dist
+```
+
+Open <http://localhost:8765>. No application server or build step is required. The included **Publish GitHub Pages** workflow validates the program and deploys `web/dist/` on pushes to `main`, once Pages is enabled for GitHub Actions. See [Pages setup](docs/GITHUB_PAGES.md) and [web/README.md](web/README.md). Physical plotter control runs locally and is separate from the public website.
+
+## Check changes
+
+```sh
+python -m unittest -v test_photo_explorer test_axidraw_job test_studio_server
+python -m unittest discover -s web -p 'test_*.py' -v
+node --check web/dist/app.js
+node --check web/dist/engine.js
+node --check web/dist/local-plotter.js
+node --test web/test_paper_guides.mjs
+```
+
+Tests generate temporary patterns in memory instead of using bundled images. They cover drawing geometry, 3D occlusion, color layers, notebook controls, all nine web styles, SVG/PNG/ZIP exports, and AxiDraw job state using a fake driver. They do not operate hardware. GitHub Actions runs these checks on pushes and pull requests.
+
+`photoplot.py` is the drawing engine and `photo_explorer.py` provides notebook controls. The web edition includes a copy of the engine, a small Python adapter, and generated method definitions. Keep those copies synchronized when changing drawing behavior or controls.
+
+The 3D terrain controls include **Show rectangular frame**; uncheck it for a drawing without the base frame. **Plot & export** lists the numbered pen changes, with individual SVG downloads and `PEN_ORDER.txt` in the archive. **Paper guides** generates nested, labelled paper outlines for a fixed backing sheet without needing a photo. See [the AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) for placement and pen changes.

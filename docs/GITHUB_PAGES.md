@@ -1,0 +1,18 @@
+# Public repository and GitHub Pages
+
+The website is static and needs no build step. `.github/workflows/pages.yml` tests the Python engine, AxiDraw job helper, browser adapter, and JavaScript before uploading **only `web/dist/`** and publishing it with GitHub Pages.
+
+For the first publication:
+
+1. Create a public repository and push this directory to its `main` branch.
+2. In **Settings → Pages**, set the source to **GitHub Actions**.
+3. Run **Publish GitHub Pages**, or push a new commit to `main`.
+4. Open the URL reported by the successful deployment. Project sites normally use `https://OWNER.github.io/REPOSITORY/`.
+
+All app resources use relative paths, including the Python worker and plotting guide, so the project-site subdirectory works. The GitHub navigation link is derived from the deployed `github.io` address. No account tokens, personal images, sample artwork, notebook outputs, or plot-job files belong in this repository. A `.gitignore` excludes common image and export formats.
+
+The site uses the pinned official Pyodide distribution on jsDelivr. Visitors need access to that CDN for the first runtime download. Uploaded photos stay in browser memory. Reloading clears them.
+
+GitHub Pages hosts the studio and guide; physical AxiDraw control runs in the local studio (`python studio_server.py --open`) through `axidraw_job.py`. It does not host Python device services. Publishing this repository does not change the separate earlier ChatGPT Site.
+
+References: [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [custom deployment workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
