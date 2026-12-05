@@ -12,7 +12,7 @@ export function splitPenSvg(svg, name) {
 }
 
 export function setupLocalPlotter({getDrawing,setStage}) {
-  let state, token, sending=false, guide, timer, error='', calibrationKey=null, distanceKey=null;
+  let state, token, sending=false, guide, textDrawing, timer, error='', calibrationKey=null, distanceKey=null;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('local-setup').hidden = local;
   $('local-controls').hidden = !local;
@@ -55,9 +55,14 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-pen-note').textContent=saved ? `Remembered positions: up ${up}%, down ${down}%. Changing or swapping settings does not move the pen.` : 'If the buttons move in the opposite direction, swap the two positions, then click Raise pen to test. Swapping settings does not move the pen.';
   }
   function readySource() {
+    if ($('local-source').value === 'text') return Boolean(textDrawing);
     return $('local-source').value === 'test' || ($('local-source').value === 'guide' ? Boolean(guide) : Boolean(getDrawing()));
   }
   function payload() {
+    if ($('local-source').value === 'text') {
+      if (!textDrawing) throw new Error('Open Write text and use the updated text in the local plotter.');
+      return {...textDrawing,machine:machine()};
+    }
     if ($('local-source').value === 'test') return {title:'20 mm machine test',machine:machine(),passes:[{name:'Test pen',color:'#000000',svg:testSvg}]};
     if ($('local-source').value === 'guide' && guide) return {...guide,machine:machine()};
     const drawing = getDrawing();
@@ -67,6 +72,9 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   function paint() {
     const job=state?.current, busy=sending || state?.busy, active=job && activeStates.includes(job.status);
     const usb=Boolean(state?.driver && state.ports.length);
+    document.body.dataset.plotSource=local ? $('local-source').value : 'drawing';
+    $('local-text-note').hidden=$('local-source').value!=='text';
+    $('local-text-note').textContent=textDrawing ? textDrawing.summary : 'Text settings changed. Open Write text and click Use in local plotter again.';
     $('local-status').textContent = !local ? 'Use the local studio to control an AxiDraw.' : !state ? 'Connecting to the local helper…' : !state.driver ? 'Install the AxiDraw driver to enable plotting.' : usb ? `Local helper ready · ${state.ports.length} USB ${state.ports.length === 1 ? 'device' : 'devices'} detected` : 'Local helper ready · Connect your AxiDraw by USB and power it on.';
     $('local-error').textContent = error || state?.error || '';
     $('local-error').hidden = !$('local-error').textContent;
@@ -99,6 +107,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-send').disabled=Boolean(!usb || busy || active || unsavedScale || !readySource());
     $('local-raise').disabled=$('local-lower').disabled=Boolean(!usb || busy || active);
     $('placement-send').disabled=Boolean(!usb || busy || active);
+    $('text-send').disabled=Boolean(!usb || busy || active || $('text-send').dataset.valid!=='true');
     $('local-job').hidden=!job;
     if (job) {
       const pass=job.passes[job.index];
@@ -174,7 +183,14 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   for (const id of ['machine-model','local-port','local-speed-down','local-speed-up']) $(id).addEventListener('change',paint);
   paint();
   if (local) refresh();
-  return {drawingChanged:paint,useGuide(svg,model){
+  return {drawingChanged:paint,textChanged(){textDrawing=null;paint();},useText(drawing){
+    textDrawing={title:`Text · ${drawing.fontLabel}`,summary:`${drawing.fontLabel} · ${drawing.lines.length} lines · ${drawing.width} × ${drawing.height} mm · ${drawing.letterHeight} mm capitals`,
+      passes:[{name:'Text pen',color:drawing.color,svg:drawing.svg}]};
+    $('machine-model').value=drawing.model;
+    $('local-source').querySelector('[value="text"]').hidden=false;
+    $('local-source').value='text';$('local-test-note').hidden=true;
+    setStage('plot');paint();$('local-panel').scrollIntoView({block:'start'});
+  },useGuide(svg,model){
     guide={title:`${model} paper placement guide`,passes:[{name:'Guide pen',color:'#000000',svg}]};
     $('machine-model').value=model;
     $('local-source').querySelector('[value="guide"]').hidden=false;

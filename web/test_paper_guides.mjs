@@ -51,3 +51,18 @@ test('ruler length and text labels can be selected independently',()=>{
   assert.throws(()=>buildGuide('A4',['A5'],false,true,0));
   assert.throws(()=>buildGuide('A4',['A5'],false,true,1000));
 });
+
+test('guide label heights change lettering without scaling the paper or ruler',()=>{
+  const small=buildGuide('A3',['A5'],true,true,100,2);
+  const large=buildGuide('A3',['A5'],true,true,100,8);
+  assert.deepEqual(small.paths.slice(0,2),large.paths.slice(0,2));
+  const ys=guide=>guide.paths.slice(2,5).flat().map(p=>p[1]); // A5 consists of three strokes.
+  assert.equal(Math.max(...ys(small))-Math.min(...ys(small)),2);
+  assert.equal(Math.max(...ys(large))-Math.min(...ys(large)),8);
+  for (const model of ['A4','A3']) for (const height of [1,4,8,20]) for (const length of [10,100]) {
+    const guide=buildGuide(model,FORMATS.filter(f=>fitsMachine(f,model)).map(f=>f.id),true,true,length,height);
+    for (const [x,y] of guide.paths.flat()) assert.ok(x>=0 && y>=0 && x<=guide.width && y<=guide.height);
+    assert.ok(guide.paths.some(path=>path.length===2 && path[0][1]===path[1][1] && path[0][0]===10 && path[1][0]===10+length));
+  }
+  for (const value of [0,21,NaN]) assert.throws(()=>buildGuide('A4',['A5'],true,true,100,value));
+});

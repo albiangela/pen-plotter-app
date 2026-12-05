@@ -11,8 +11,10 @@ The studio has a dark workspace, a large paper preview, and **Photo → Draw →
 - SVG and PNG downloads, plus a ZIP containing the drawing, settings, and registered SVGs for separate color passes.
 - Repeatable seeds, presets, paper sizes, margins, and pen widths.
 - Direct plotting from the local studio: official-driver estimation, pen controls, saved jobs, pause/resume, and a prompt before every color pass.
+- **Write text**: simple single-stroke and cursive lettering, adjustable capital height, word wrapping, spacing, alignment and page position. Preview and download pen-path SVGs or send text directly from the local studio.
+- Paper placement guides with independently adjustable label height and optional calibration rulers.
 
-The website processes images in your browser. The first visit downloads its Python drawing runtime; a connection to the runtime CDN is needed to initialize it. The notebook runs locally on your computer. No images or example artwork are bundled in this repository.
+The website processes images in your browser. Photo drawing downloads its Python runtime on the first visit; a connection to the runtime CDN is needed to initialize it. Text writing and paper guides work without that runtime or a photo. The notebook runs locally on your computer. No images or example artwork are bundled in this repository.
 
 ## Run the notebook
 
@@ -69,7 +71,7 @@ python -m unittest discover -s web -p 'test_*.py' -v
 node --check web/dist/app.js
 node --check web/dist/engine.js
 node --check web/dist/local-plotter.js
-node --test web/test_paper_guides.mjs
+node --test web/test_*.mjs
 ```
 
 Tests generate temporary patterns in memory instead of using bundled images. They cover drawing geometry, 3D occlusion, color layers, notebook controls, all nine web styles, SVG/PNG/ZIP exports, and AxiDraw job state using a fake driver. They do not operate hardware. GitHub Actions runs these checks on pushes and pull requests.

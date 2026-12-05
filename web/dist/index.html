@@ -9,7 +9,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✳</span> Photo / Ink <span class="brand-tag">PLOTTER STUDIO</span></a>
-    <nav aria-label="Application"><label class="menu-button" for="photo-input">Open photo</label><button id="placement-open">Paper guides</button><button id="help-open">Help</button><a href="./plotter-guide.html">AxiDraw guide</a><a id="repo-link" hidden>GitHub</a><button id="share">Share</button></nav>
+    <nav aria-label="Application"><label class="menu-button" for="photo-input">Open photo</label><button id="text-open">Write text</button><button id="placement-open">Paper guides</button><button id="help-open">Help</button><a href="./plotter-guide.html">AxiDraw guide</a><a id="repo-link" hidden>GitHub</a><button id="share">Share</button></nav>
     <span class="privacy-label">Photos stay on your device</span>
   </header>
   <nav class="workflow" aria-label="Workflow"><button data-stage="source" class="selected" aria-pressed="true"><span>1</span> Photo</button><button data-stage="generate" aria-pressed="false"><span>2</span> Draw</button><button data-stage="plot" aria-pressed="false"><span>3</span> Plot & export</button><span class="workflow-note" id="workflow-note">Choose a photo and set up your page.</span></nav>
@@ -48,15 +48,16 @@
             <p class="hint" id="local-scale-note" aria-live="polite">100% uses the standard AxiDraw calibration.</p>
             <p class="hint">If a 100 mm ruler measures 80 mm at 100%, use 125%. This adjusts both axes. Saving sends no movement. Start a new 20 mm test square and measure both sides before a full drawing.</p>
           </div>
-          <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option></select></label>
+          <label class="field">Drawing to send<select id="local-source"><option value="drawing">Current drawing</option><option value="test">Machine test · 20 mm square</option><option value="guide" hidden>Selected paper placement guide</option><option value="text" hidden>Prepared text</option></select></label>
           <p class="hint" id="local-test-note" hidden>The test draws a 20 × 20 mm square with diagonals, 20 mm from the starting corner. Use scrap paper. No photo is needed.</p>
+          <p class="hint" id="local-text-note" hidden></p>
           <div class="local-buttons"><button id="local-estimate" disabled>Estimate</button><button class="primary" id="local-send" disabled>Send to AxiDraw</button></div>
           <p class="hint" id="local-estimation"></p>
           <div id="local-job" class="local-job" hidden><h3 id="local-job-title"></h3><p id="local-job-status" role="status" aria-live="polite"></p><ol id="local-job-passes"></ol><div class="local-buttons"><button class="primary" id="local-start">Pen loaded — start pass 1</button><button id="local-pause">Pause</button><button id="local-resume">Resume this pen</button><button id="local-home">Return home</button><button id="local-clear">Clear job</button></div><p class="hint">Start and Resume move the machine. Pause waits for the driver to stop; the physical pause button is also available. Keep the sheet fixed between colors.</p></div>
         </div>
         <p id="local-error" class="local-error" role="alert" hidden></p>
       </section>
-      <section class="plot-panel" data-panels="plot">
+      <section class="plot-panel" data-panels="plot" data-photo-export>
         <div class="section-heading"><h2>Plot plan</h2><span class="subtle">Local AxiDraw workflow</span></div>
         <p id="plan-message" class="hint">Generate a drawing to review its pen passes.</p>
         <div class="plot-metrics"><div><span>Marks</span><strong id="plan-marks">—</strong></div><div><span>Pen passes</span><strong id="plan-passes">—</strong></div><div><span>Draw distance</span><strong id="plan-draw">—</strong></div><div><span>Travel between marks</span><strong id="plan-travel">—</strong></div></div>
@@ -68,7 +69,7 @@
         <p class="hint">The local studio sends these passes through USB. You can also download them for another plotting program.</p>
         <a class="guide-link" href="./plotter-guide.html">Learn the A4/A3 plotting workflow</a>
       </section>
-      <section class="download-panel" data-panels="plot"><h2>Export your drawing</h2><p class="hint">Use SVG for the plotter, PNG for a print, or all files for separate pen passes.</p><div class="download-buttons"><button class="download" id="download-svg" disabled>SVG</button><button class="download" id="download-png" disabled>PNG</button><button class="primary download" id="download-all" disabled>All files</button></div><details class="command-details"><summary>Estimate on your computer</summary><p class="hint">From the repository folder, after downloading the SVG:</p><pre id="estimate-command">python axidraw_job.py estimate drawing.svg --model A4</pre><p class="hint">Estimation does not move the plotter. See the guide for setup, calibrated pen heights, and resume.</p></details></section>
+      <section class="download-panel" data-panels="plot" data-photo-export><h2>Export your drawing</h2><p class="hint">Use SVG for the plotter, PNG for a print, or all files for separate pen passes.</p><div class="download-buttons"><button class="download" id="download-svg" disabled>SVG</button><button class="download" id="download-png" disabled>PNG</button><button class="primary download" id="download-all" disabled>All files</button></div><details class="command-details"><summary>Estimate on your computer</summary><p class="hint">From the repository folder, after downloading the SVG:</p><pre id="estimate-command">python axidraw_job.py estimate drawing.svg --model A4</pre><p class="hint">Estimation does not move the plotter. See the guide for setup, calibrated pen heights, and resume.</p></details></section>
 
 
       <section class="source-section" data-panels="source">
@@ -134,10 +135,35 @@
   <dialog id="placement-dialog" aria-labelledby="placement-title">
     <div class="dialog-heading"><div><h2 id="placement-title">Paper placement guides</h2><p class="hint">Draw these once on the backing paper. No photo needed.</p></div><button class="icon-button" id="placement-close" aria-label="Close paper guides">×</button></div>
     <label class="field">Machine<select id="placement-model"><option value="A4">AxiDraw A4 / V3</option><option value="A3">AxiDraw A3</option></select></label>
-    <div class="placement-layout"><div><fieldset id="placement-formats"><legend>Paper outlines</legend></fieldset><label class="check-row"><input id="placement-labels" type="checkbox" checked>Draw text labels</label><label class="check-row"><input id="placement-ruler" type="checkbox" checked>Draw calibration ruler</label><label class="field">Ruler length<select id="placement-ruler-length"><option value="10">10 mm</option><option value="100" selected>100 mm</option></select></label></div><div><div id="placement-preview" aria-label="Paper guide preview"></div><p class="hint" id="placement-summary" aria-live="polite"></p></div></div>
+    <div class="placement-layout"><div><fieldset id="placement-formats"><legend>Paper outlines</legend></fieldset><label class="check-row"><input id="placement-labels" type="checkbox" checked>Draw text labels</label><label class="field">Label height (mm)<input id="placement-label-height" type="number" min="1" max="20" step="0.5" value="4"></label><label class="check-row"><input id="placement-ruler" type="checkbox" checked>Draw calibration ruler</label><label class="field">Ruler length<select id="placement-ruler-length"><option value="10">10 mm</option><option value="100" selected>100 mm</option></select></label></div><div><div id="placement-preview" aria-label="Paper guide preview"></div><p class="hint" id="placement-summary" aria-live="polite"></p></div></div>
     <p class="hint">All sizes share the home corner; place the long edge along the machine’s long axis. Keep the backing sheet and machine fixed. Use the same paper size for your artwork. Portrait artwork rotates automatically in the local helper.</p>
     <p class="hint">Outlines are 0.1 mm inside each paper edge to stay within travel. Align to the outer edge of a fine 0.2 mm line. Plot at original size; do not resize or fit to page. The ruler works with text labels off. Measure between the centers of its two end ticks; use 100 mm for a more precise scale check.</p>
     <div class="local-buttons"><button class="primary" id="placement-download">Download guide SVG</button><button id="placement-send" disabled>Use in local plotter</button></div><p class="hint">Estimate this SVG first with the selected machine, then plot it with one pen on your backing sheet.</p>
+  </dialog>
+  <dialog id="text-dialog" aria-labelledby="text-title">
+    <div class="dialog-heading"><div><h2 id="text-title">Write text</h2><p class="hint">Lettering and handwriting made from pen paths. No photo needed.</p></div><button class="icon-button" id="text-close" aria-label="Close text writer">×</button></div>
+    <div class="writing-layout"><div class="writing-controls">
+      <label class="field">Your text<textarea id="text-content" rows="6" maxlength="5000" placeholder="Type or paste your text here…"></textarea></label>
+      <button id="text-sample" type="button">Try a sample</button>
+      <label class="field">Lettering style<select id="text-font"></select></label>
+      <label class="field">Capital letter height (mm)<input id="text-height" type="number" min="1" max="40" step="0.5" value="5"></label>
+      <p class="hint">Height is measured on a capital H. Accents and descending strokes can extend beyond it. Latin letters, accents, numbers and punctuation are supported.</p>
+      <div class="field-pair"><label class="field">Paper<select id="text-paper"></select></label><label class="field">Orientation<select id="text-orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label></div>
+      <div class="field-pair"><label class="field">Machine<select id="text-model"><option value="A4">AxiDraw A4 / V3</option><option value="A3">AxiDraw A3</option></select></label><label class="field">Alignment<select id="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label></div>
+      <label class="check-row"><input id="text-wrap" type="checkbox" checked>Wrap words to fit the page</label>
+      <details class="command-details"><summary>Spacing, position & ink</summary>
+        <div class="field-pair"><label class="field">Line spacing (× height)<input id="text-line-spacing" type="number" min="1" max="4" step="0.1" value="1.8"></label><label class="field">Extra letter space (mm)<input id="text-letter-spacing" type="number" min="0" max="10" step="0.1" value="0"></label></div>
+        <label class="field">Page margins (mm)<input id="text-margin" type="number" min="0" max="80" step="1" value="15"></label>
+        <div class="field-pair"><label class="field">Move right (mm)<input id="text-offset-x" type="number" min="0" max="430" step="1" value="0"></label><label class="field">Move down (mm)<input id="text-offset-y" type="number" min="0" max="430" step="1" value="0"></label></div>
+        <p class="hint">Offsets begin at the margins. Text that does not fit is flagged before download or plotting.</p>
+        <div class="field-pair"><label class="field">Pen width (mm)<input id="text-stroke" type="number" min="0.1" max="2" step="0.05" value="0.3"></label><label class="field">Ink color<input id="text-color" type="color" value="#1e293b"></label></div>
+        <p class="hint">Pen width sets the preview stroke. Load a matching physical pen for that line weight and color.</p>
+      </details>
+    </div><div class="writing-preview"><label class="field">Preview<select id="text-preview-mode"><option value="page">Whole page</option><option value="detail">Lettering detail</option></select></label><div id="text-preview" aria-label="Text preview"></div><p id="text-summary" class="hint" role="status" aria-live="polite">Type some text to see its pen paths.</p></div></div>
+    <div class="local-buttons"><button class="primary" id="text-download" disabled>Download text SVG</button><button id="text-send" data-valid="false" disabled>Use in local plotter</button></div>
+    <p class="hint" id="text-local-help">USB controls are available in the <a href="http://127.0.0.1:8766/" target="_blank" rel="noopener">local studio</a> on the computer connected to your machine.</p>
+    <p class="hint">Use in local plotter selects this text for Estimate and Send to AxiDraw. A job starts only when you click Start pass. Keep your machine calibration; the text SVG uses its original millimetre dimensions.</p>
+    <p class="hint">Your text stays in this browser until you download or send it to the local helper. Reloading clears the editor. <a href="./font-notices.html" target="_blank" rel="noopener">Stroke font credits</a></p>
   </dialog>
   <dialog id="help-dialog"><div class="dialog-heading"><h2>A small studio. Lots to explore.</h2><button class="icon-button" id="help-close" aria-label="Close help">×</button></div><p>Choose your own photo to begin. Pick a style and tune it until it feels right.</p><div class="help-grid"><div><h3>Find your mark</h3><p>Stippling uses individual dots. Voronoi stippling relaxes them into more even spacing. Contours trace tones. Ridgelines and 3D views turn light into terrain. Hatching, circles, and scribbles add texture.</p></div><div><h3>Make it colorful</h3><p>Open Ink & color layers. Separate subject and background using a tone cutoff, or use up to four tone bands. Pick a color for each layer.</p></div><div><h3>Keep your originals private</h3><p>Photos are processed in this browser and are never uploaded by this app. Reloading clears them. The drawing tools download on your first visit.</p></div><div><h3>Take it to paper</h3><p>Set paper size and margins, then download SVG, PNG, or all files. The archive includes one SVG per visible color layer for separate pen passes. Dots are filled SVG circles.</p></div></div><p class="hint">Subject separation follows tones, so busy backgrounds may need tuning. 3D heights come from photo tones rather than measured scene depth. Higher detail takes longer; the page stays responsive while your drawing is built.</p><button class="primary" id="help-done">Let's make something</button></dialog>
 

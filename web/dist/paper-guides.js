@@ -45,12 +45,14 @@ function lettering(text, x, y, height=2.4) {
   });
   return paths;
 }
+const labelWidth = (text,height)=>(text.length*3-1)*height/4;
 const polyline = points => `<polyline points="${points.map(p=>p.map(n=>Number(n.toFixed(3))).join(',')).join(' ')}"/>`;
 
-export function buildGuide(model, selected, labels=true, ruler=true, rulerLength=100) {
+export function buildGuide(model, selected, labels=true, ruler=true, rulerLength=100, labelHeight=4) {
   if (!MACHINES[model]) throw new Error('Choose an A4 or A3 machine.');
   if (!Array.isArray(selected) || !selected.length) throw new Error('Select at least one paper size.');
   if (ruler && ![10,100].includes(rulerLength)) throw new Error('Choose a 10 mm or 100 mm ruler.');
+  if (labels && (!Number.isFinite(labelHeight) || labelHeight<1 || labelHeight>20)) throw new Error('Choose a label height from 1 to 20 mm.');
   const frames = [...new Set(selected)].map(id=>{
     const format = FORMATS.find(f=>f.id===id);
     if (!format || !fitsMachine(format,model)) throw new Error(`Paper size ${id} exceeds this machine.`);
@@ -64,20 +66,22 @@ export function buildGuide(model, selected, labels=true, ruler=true, rulerLength
     paths.push([[inset,frame.height-inset],[frame.width-inset,frame.height-inset],[frame.width-inset,inset]]);
     if (labels) {
       const text = frame.ink || frame.label;
-      paths.push(...lettering(text,frame.width-3-text.length*1.8,frame.height-5));
+      paths.push(...lettering(text,frame.width-3-labelWidth(text,labelHeight),frame.height-3-labelHeight,labelHeight));
     }
   }
-  if (labels) paths.push(...lettering('HOME',3,3));
+  if (labels) paths.push(...lettering('HOME',3,3,labelHeight));
   if (ruler) {
     const end = 10+rulerLength;
-    paths.push([[10,20],[end,20]],[[10,18],[10,22]],[[end,18],[end,22]]);
+    const rulerY = labels ? Math.max(20,labelHeight+9) : 20;
+    paths.push([[10,rulerY],[end,rulerY]],[[10,rulerY-2],[10,rulerY+2]],[[end,rulerY-2],[end,rulerY+2]]);
     if (labels) {
       const text = `${rulerLength} MM`;
-      paths.push(...lettering(text,10+rulerLength/2-text.length*.9,23));
+      const x = Math.max(3,10+rulerLength/2-labelWidth(text,labelHeight)/2);
+      paths.push(...lettering(text,x,rulerY+3,labelHeight));
     }
   }
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}"><title>Photo / Ink ${model} paper placement guide</title><desc>Landscape paper sizes share origin 0,0. Lines are inset 0.1 mm. Plot at original size; do not scale. Selected: ${frames.map(f=>`${f.label} ${f.width} x ${f.height} mm`).join('; ')}.</desc><g fill="none" stroke="#000000" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round">${paths.map(polyline).join('')}</g></svg>`;
-  return {svg,frames,paths,width,height,inset};
+  return {svg,frames,paths,width,height,inset,labelHeight};
 }
 
 export function setupPaperGuides(download, onSend) {
@@ -87,10 +91,12 @@ export function setupPaperGuides(download, onSend) {
     const selected = [...$('placement-formats').querySelectorAll('input:checked')].map(input=>input.value);
     const ruler = $('placement-ruler').checked, rulerLength = Number($('placement-ruler-length').value);
     $('placement-ruler-length').disabled = !ruler;
+    const labels = $('placement-labels').checked, labelHeight = $('placement-label-height').valueAsNumber;
+    $('placement-label-height').disabled = !labels;
     try {
-      guide = buildGuide($('placement-model').value,selected,$('placement-labels').checked,ruler,rulerLength);
+      guide = buildGuide($('placement-model').value,selected,labels,ruler,rulerLength,labelHeight);
       $('placement-preview').innerHTML = guide.svg;
-      $('placement-summary').textContent = `${guide.frames.length} outlines · ${guide.width} × ${guide.height} mm canvas${ruler ? ` · ${rulerLength} mm ruler` : ''} · One pen`;
+      $('placement-summary').textContent = `${guide.frames.length} outlines · ${guide.width} × ${guide.height} mm canvas${labels ? ` · ${labelHeight} mm labels` : ''}${ruler ? ` · ${rulerLength} mm ruler` : ''} · One pen`;
       $('placement-download').disabled = false;
     } catch (error) {
       guide = null; $('placement-preview').replaceChildren();
@@ -116,6 +122,7 @@ export function setupPaperGuides(download, onSend) {
   $('placement-close').addEventListener('click',()=>$('placement-dialog').close());
   $('placement-model').addEventListener('change',formats);
   $('placement-labels').addEventListener('change',update);
+  $('placement-label-height').addEventListener('input',update);
   $('placement-ruler').addEventListener('change',update);
   $('placement-ruler-length').addEventListener('change',update);
   $('placement-download').addEventListener('click',()=>{

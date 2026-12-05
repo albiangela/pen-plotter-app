@@ -28,5 +28,6 @@ jobs:
           node --check web/dist/app.js
           node --check web/dist/engine.js
           node --check web/dist/local-plotter.js
-          node --test web/test_paper_guides.mjs
+          node --check web/dist/text-writer.js
+          node --test web/test_*.mjs
           cmp photoplot.py web/dist/photoplot.py

@@ -1,5 +1,6 @@
 import {setupPaperGuides} from './paper-guides.js';
 import {setupLocalPlotter,splitPenSvg} from './local-plotter.js';
+import {setupTextWriter} from './text-writer.js';
 const $ = id => document.getElementById(id);
 const meta = {
   points: {name:'Stippling', tip:'Thousands of little dots. One completely new picture.', icon:'<g fill="currentColor" stroke="none"><circle cx="5" cy="7" r="1"/><circle cx="11" cy="4" r="1"/><circle cx="18" cy="6" r="1"/><circle cx="7" cy="13" r="1"/><circle cx="14" cy="10" r="1"/><circle cx="20" cy="14" r="1"/><circle cx="4" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="17" cy="20" r="1"/></g>'},
@@ -341,6 +342,7 @@ function setView(view) {
 function setupEvents() {
   localPlotter=setupLocalPlotter({setStage,getDrawing:()=>lastResult && renderedRevision===revision && lastResult.marks>0 && !busy ? {title:downloadStem(),svg:lastResult.svg,plan:lastResult.plot_plan} : null});
   setupPaperGuides(download,(svg,model)=>localPlotter.useGuide(svg,model));
+  setupTextWriter({download,onSend:drawing=>localPlotter.useText(drawing),onChange:changed=>changed ? localPlotter.textChanged() : localPlotter.drawingChanged()});
   for (const button of document.querySelectorAll('[data-stage]')) button.addEventListener('click',()=>setStage(button.dataset.stage));
   $('machine-model').addEventListener('change', updatePlotPlan);
   new ResizeObserver(setZoom).observe($('preview-stage'));

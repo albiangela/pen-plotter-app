@@ -72,11 +72,21 @@ A **paused**, **homed**, failed, or interrupted job is not a finished pass. Resu
 
 Open **Paper guides** in the top bar, without uploading a photo. Choose A4 or A3 and select your paper outlines. The initial selection includes the A-series sizes that fit and US Letter. B4/B5, US Legal, and 4 × 6, 5 × 7, and 8 × 10 inch photo sizes are also available. Oversized formats are disabled; Tabloid is 431.8 mm long and exceeds the nominal A3 travel of 430 mm.
 
+Choose **Label height (mm)** to set the actual height of the guide lettering, from 1 to 20 mm. It starts at 4 mm. This changes paper-size labels, HOME, and the ruler's text; rectangles and the ruler length keep their original dimensions. Check the preview when using large lettering with closely nested formats. Turning off **Draw text labels** leaves the independent ruler control available.
+
 Download the guide SVG, estimate it with the matching machine, and plot it once on a fixed backing sheet using one fine pen. **Draw text labels** and **Draw calibration ruler** are separate controls: leave the ruler on and labels off for a ruler without any text. Choose a **10 mm** or **100 mm** ruler; 100 mm gives a more precise scale check. Measure between the centers of its two end ticks after plotting to verify scale. Labels and ruler marks use vector strokes, so they plot without installed fonts. The full machine canvas is intentional: **do not resize, center, crop, or fit this SVG to the selected rectangles**.
 
 All rectangles share the machine home corner. Position the actual paper with its long edge along the long axis of the machine, matching the corresponding outline. The path centers are 0.1 mm inside the true paper boundary, keeping the A3 outline within the driver’s travel; a 0.2 mm pen puts the outside of its ink on the nominal paper edge. With a different pen width, allow for this small inset. Keep the machine and backing sheet fixed for subsequent artwork, and select the same paper size in **Photo & page**. Smaller sheets align at the shared corner, not at the center of the machine.
 
 The local helper automatically rotates portrait artwork to this landscape machine footprint. This changes the artwork orientation on the sheet without changing the guide’s physical paper dimensions. If using different plotting software, keep the same origin, scale, and rotation settings. The placement guide is a paper reference; it does not mechanically home or calibrate the machine.
+
+## Write text with the plotter
+
+Open **Write text** in the top bar. Type or paste up to 5,000 characters, then choose **Simple single-stroke** or **Cursive single-stroke**. Both styles use Hershey vector lettering, including uppercase, lowercase, common Latin accents, numbers and punctuation. Unsupported characters are listed explicitly instead of being silently dropped. The editor works without a photo or the Python photo runtime.
+
+Set **Capital letter height (mm)**, paper, orientation, machine and alignment. The height is measured on a capital H; accents and descending strokes can extend beyond it. **Spacing, position & ink** controls line spacing, extra letter spacing, margins, right/down offsets, pen width and ink color. Word wrapping is enabled by default and preserves explicit line breaks. The editor reports overflow before export; it does not shrink the text or clip words to make them fit. Use **Whole page** to review position and **Lettering detail** to inspect strokes; preview zoom does not change the exported page.
+
+Download **text SVG**, or click **Use in local plotter** to select the prepared text under **Drawing to send**. Then use **Estimate → Send to AxiDraw → Pen loaded — start pass**. Text is already converted to pen paths and needs no installed fonts on the plotting computer. The local machine's saved distance calibration applies to text just as it does to drawings and guides. Editing the text after selecting it requires **Use in local plotter** again; queued jobs always keep their frozen copy. The editor clears on reload, and local jobs are stored under `~/.photo-ink/`.
 
 ## Correct a measured distance mismatch
 
