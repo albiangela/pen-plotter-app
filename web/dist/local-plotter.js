@@ -64,7 +64,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     if ($('local-source').value === 'selection') {
       if (!selectionDrawing) throw new Error('Open Select lines and use the updated selection in the local plotter.');
       const original=selectionDrawing.machine;
-      return {...selectionDrawing,machine:{...machine(),...(original ? {model:original.model,port:original.port,distance_scale:original.distance_scale ?? 1} : {})}};
+      return {...selectionDrawing,source:'selection',machine:{...machine(),...(original ? {model:original.model,port:original.port,distance_scale:original.distance_scale ?? 1} : {})}};
     }
     if ($('local-source').value === 'text') {
       if (!textDrawing) throw new Error('Open Write text and use the updated text in the local plotter.');
@@ -214,7 +214,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   if (local) refresh();
   return {drawingChanged:paint,selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(){
     if (!local || !token || !state?.current) throw new Error('No saved local job is available. Load the preview or open an exported SVG.');
-    const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id})});
+    const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id,project:true})});
     const result=await response.json();
     if (!response.ok) throw new Error(response.status===404 ? 'Restart the local helper after the current job finishes to load saved artwork, or open its exported SVG.' : result.error);
     return result;

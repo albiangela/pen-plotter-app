@@ -87,6 +87,7 @@ class Studio:
         self.jobs = Jobs(self.directory, factory, keyboard_pause=False,
                          pause_event=self.pause_event, on_save=self._job_saved)
         self.state_file = self.directory / 'studio-current.json'
+        self.project_file = self.directory / 'studio-project.json'
         self.calibration_file = self.directory / 'distance-calibration.json'
         self.distance_scales = json.loads(self.calibration_file.read_text()) if self.calibration_file.exists() else {}
         for scale in self.distance_scales.values():
@@ -134,9 +135,11 @@ class Studio:
         if self.busy:
             raise RuntimeError('The AxiDraw helper is busy. Wait or pause the current pass.')
 
-    def artwork(self, queue_id):
+    def artwork(self, queue_id, project=False):
         """Return the frozen source geometry without opening a device or altering the job."""
         with self.lock:
+            if project and self.project_file.exists():
+                return json.loads(self.project_file.read_text())
             if not self.current or self.current['id'] != queue_id:
                 raise RuntimeError('This job is no longer current. Refresh and load it again.')
             return json.loads(json.dumps(dict(id=self.current['id'], title=self.current['title'],
@@ -208,6 +211,8 @@ class Studio:
             machine = self._resolve_device(machine)
             self.current = dict(id=uuid.uuid4().hex[:12], title=title, machine=asdict(machine),
                                 index=0, status='awaiting_pen', passes=passes)
+            if data.get('source') != 'selection':
+                atomic_text(self.project_file, json.dumps(self.artwork(self.current['id'])))
             estimates = None
             if self.estimation and self.estimate_signature == plan_signature(machine, passes):
                 estimates = [item['seconds'] for item in self.estimation['passes']]
@@ -367,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
             action = urlsplit(self.path).path
             studio = self.server.studio
             if action == '/api/artwork':
-                return self.reply(200, studio.artwork(data.get('id')))
+                return self.reply(200, studio.artwork(data.get('id'), project=data.get('project') is True))
             elif action == '/api/estimate':
                 studio.estimate(data)
             elif action == '/api/prepare':

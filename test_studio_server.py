@@ -232,6 +232,22 @@ class StudioTests(unittest.TestCase):
             self.studio.run_pass('stale-job-id', pass_index=0)
         self.assertEqual(self.factory.drivers, [])
 
+    def test_selection_does_not_replace_full_saved_project(self):
+        self.studio.prepare(plan())
+        original = self.studio.artwork(self.studio.current['id'])
+        self.studio.current['status'] = 'completed'
+        selection = plan()
+        selection['source'] = 'selection'
+        selection['title'] = 'Selected subset'
+        selection['passes'] = selection['passes'][:1]
+        self.studio.prepare(selection)
+        identifier = self.studio.current['id']
+        self.assertEqual(self.studio.artwork(identifier, project=True), original)
+        self.assertEqual(self.studio.artwork(identifier)['title'], 'Selected subset')
+        restarted = Studio(self.studio.directory, self.factory, fake_devices)
+        self.assertEqual(restarted.artwork(identifier, project=True), original)
+        self.assertEqual(self.factory.drivers, [])
+
     def test_artwork_is_a_motionless_snapshot_of_the_frozen_job(self):
         data = plan()
         self.studio.prepare(data)
