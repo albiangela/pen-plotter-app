@@ -146,7 +146,7 @@
     <div class="local-buttons"><button class="primary" id="placement-download">Download guide SVG</button><button id="placement-send" disabled>Use in local plotter</button></div><p class="hint">Estimate this SVG first with the selected machine, then plot it with one pen on your backing sheet.</p>
   </dialog>
   <dialog id="selection-dialog" aria-labelledby="selection-title">
-    <div class="dialog-heading"><div><h2 id="selection-title">Select lines for another layer</h2><p class="hint">Click a line to select it; click again to remove it. Only highlighted lines will be plotted.</p></div><button class="icon-button" id="selection-close" aria-label="Close line selector">×</button></div>
+    <div class="dialog-heading"><div><h2 id="selection-title">Select lines for another layer</h2><p class="hint">Click individual lines, brush across a group, or drag a box. Only highlighted whole lines will be plotted.</p></div><button class="icon-button" id="selection-close" aria-label="Close line selector">×</button></div>
     <div class="selection-layout"><div class="selection-controls">
       <div class="local-buttons"><button id="selection-load-preview">Load current preview</button><button id="selection-load-job">Load saved local job</button></div>
       <label class="field">Or open an exported SVG<input id="selection-file" type="file" accept=".svg,image/svg+xml"></label>
@@ -162,7 +162,15 @@
       <div class="local-buttons"><button class="primary" id="selection-download" disabled>Download selected SVG</button><button id="selection-use" data-valid="false" disabled>Use in local plotter</button></div>
       <p class="hint" id="selection-alignment">Page size and line positions stay unchanged.</p>
       <p class="hint">Load the physical pen matching your second-layer ink. Use in local plotter prepares the selection for Estimate → Send → Start pass. Finish the first job before sending this layer. Selection itself never moves the machine.</p>
-    </div><div class="selection-canvas"><p class="hint" id="selection-hover">Click the lines you want to draw again.</p><div id="selection-viewport"><div id="selection-preview" aria-label="Interactive line selection"></div></div></div></div>
+    </div><div class="selection-canvas">
+      <div class="selection-tools" role="group" aria-label="Smart selection tools">
+        <label class="field">Selection tool<select id="selection-tool"><option value="click">Click lines</option><option value="brush">Brush select</option><option value="box">Box select</option><option value="pan">Pan preview</option></select></label>
+        <label class="field">Drag action<select id="selection-action"><option value="add">Add to selection</option><option value="remove">Remove from selection</option></select></label>
+        <button id="selection-undo" disabled>Undo selection</button>
+      </div>
+      <label id="selection-brush-field" class="slider-field" hidden><span>Brush radius <output id="selection-brush-value">12 px</output></span><input id="selection-brush-size" type="range" min="4" max="40" step="1" value="12"></label>
+      <p class="hint" id="selection-tool-help"></p><p class="hint" id="selection-hover">Click the lines you want to draw again.</p><div id="selection-viewport"><div id="selection-preview" aria-label="Interactive line selection"></div></div>
+    </div></div>
   </dialog>
   <dialog id="text-dialog" aria-labelledby="text-title">
     <div class="dialog-heading"><div><h2 id="text-title">Write text</h2><p class="hint">Lettering and handwriting made from pen paths. No photo needed.</p></div><button class="icon-button" id="text-close" aria-label="Close text writer">×</button></div>

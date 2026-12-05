@@ -1,4 +1,5 @@
 /* Select whole vector marks without changing page size, transforms, or coordinates. */
+import {applySelection,boxHits,brushHits} from './selection-geometry.js';
 const NS='http://www.w3.org/2000/svg';
 const shapes='path,polyline,polygon,line,circle,ellipse,rect';
 const tags=new Set(['svg','g','title','desc',...shapes.split(',')]);
@@ -69,9 +70,14 @@ export function selectedSvg(drawing, selected, color) {
 export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,download}) {
   const $=id=>document.getElementById(id);
   let source,drawing,selected=new Set(),lastIndex=null,visuals=[],hits=[],request=0,candidates=[],hovered=null;
+  let gesture=null,history=[],canvas=null,overlay=null;
   const local=Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('selection-load-job').hidden=!local;
   function report(message) {$('selection-error').textContent=message;$('selection-error').hidden=!message;}
+  function remember(before) {
+    if(before.size===selected.size && [...before].every(index=>selected.has(index)))return;
+    history.push(before);if(history.length>20)history.shift();
+  }
   function update() {
     for (let index=0;index<visuals.length;index++) {
       visuals[index].classList.toggle('is-selected',selected.has(index));
@@ -83,17 +89,126 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     $('selection-use').dataset.valid=String(Boolean(selected.size));
     $('selection-use').disabled=!local || !selected.size;
     for (const id of ['selection-all','selection-none','selection-range','selection-first','selection-last']) $(id).disabled=!drawing;
+    $('selection-undo').disabled=!history.length || Boolean(gesture);
     onChange();
   }
   function select(index,range=false) {
+    const before=new Set(selected);
     if (range && lastIndex!==null) {
       for (let i=Math.min(index,lastIndex);i<=Math.max(index,lastIndex);i++) selected.add(i);
     } else if (selected.has(index)) selected.delete(index);
     else selected.add(index);
     lastIndex=index;$('selection-hover').textContent=`Line / mark ${index+1}${selected.has(index) ? ' selected' : ' deselected'}`;
+    remember(before);
     update();
   }
+  function tool() {return $('selection-tool').value;}
+  function point(event) {return new DOMPoint(event.clientX,event.clientY).matrixTransform(canvas.getScreenCTM().inverse());}
+  function radius() {const m=canvas.getScreenCTM();return $('selection-brush-size').valueAsNumber/Math.hypot(m.a,m.b);}
+  function showBrush(position) {
+    if(!overlay)return;
+    let circle=overlay.querySelector('circle');
+    if(!circle){overlay.replaceChildren();circle=document.createElementNS(NS,'circle');overlay.append(circle);}
+    circle.setAttribute('cx',position.x);circle.setAttribute('cy',position.y);circle.setAttribute('r',radius());
+    overlay.classList.toggle('is-removing',gesture ? gesture.remove : $('selection-action').value==='remove');
+  }
+  function showBox(start,end) {
+    let rect=overlay.querySelector('rect');
+    if(!rect){overlay.replaceChildren();rect=document.createElementNS(NS,'rect');overlay.append(rect);}
+    rect.setAttribute('x',Math.min(start.x,end.x));rect.setAttribute('y',Math.min(start.y,end.y));
+    rect.setAttribute('width',Math.abs(end.x-start.x));rect.setAttribute('height',Math.abs(end.y-start.y));
+    overlay.classList.toggle('is-removing',gesture.remove);
+  }
+  function bulkGeometry() {
+    const result=[...candidates],inverse=canvas.getScreenCTM().inverse();
+    for(const [index,mark] of visuals.entries()) {
+      if(['polyline','polygon','line'].includes(mark.localName))continue;
+      const screen=mark.getScreenCTM(),transform=inverse.multiply(screen),length=mark.getTotalLength();
+      // Sample curves at subpixel spacing at the current zoom. Disconnected path samples
+      // must not invent connectors across SVG move-to commands or pen-up gaps.
+      const count=Math.max(1,Math.ceil(length*Math.hypot(screen.a,screen.b,screen.c,screen.d)/.75));
+      const points=[],bounds=[Infinity,Infinity,-Infinity,-Infinity];
+      for(let i=0;i<=count;i++) {
+        const p=mark.getPointAtLength(length*i/count).matrixTransform(transform);
+        points.push(p.x,p.y);bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);
+        bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y);
+      }
+      result.push({index,points,bounds,connected:mark.localName!=='path'});
+    }
+    return result;
+  }
+  function cancelGesture() {
+    if(!gesture)return;
+    const previous=gesture;gesture=null;
+    selected=previous.before;
+    if(canvas?.hasPointerCapture(previous.id))canvas.releasePointerCapture(previous.id);
+    overlay?.replaceChildren();if(previous.kind!=='pan')update();
+  }
+  function moveGesture(event) {
+    if(!gesture || gesture.id!==event.pointerId)return;
+    if(gesture.kind==='pan') {
+      $('selection-viewport').scrollLeft=gesture.scrollX+gesture.clientX-event.clientX;
+      $('selection-viewport').scrollTop=gesture.scrollY+gesture.clientY-event.clientY;
+      return;
+    }
+    const current=point(event);
+    if(gesture.kind==='brush') {
+      for(const index of brushHits(gesture.geometry,gesture.previous,current,radius()))gesture.touched.add(index);
+      gesture.previous=current;showBrush(current);
+    } else {
+      showBox(gesture.start,current);
+      if(Math.hypot(event.clientX-gesture.clientX,event.clientY-gesture.clientY)<3)return;
+      gesture.touched=new Set(boxHits(gesture.geometry,gesture.start,current));
+    }
+    selected=applySelection(gesture.before,gesture.touched,gesture.remove);
+    $('selection-hover').textContent=`${gesture.touched.size} lines / marks ${gesture.remove ? 'to remove' : 'touched'} · release to apply`;
+    update();
+  }
+  function setupGestures(svg) {
+    canvas=svg;overlay=document.createElementNS(NS,'g');overlay.classList.add('selection-overlay');svg.append(overlay);
+    svg.addEventListener('pointerdown',event=>{
+      if(tool()==='click' || gesture || event.button!==0)return;
+      event.preventDefault();
+      if(hovered!==null)visuals[hovered].classList.remove('is-hovered');hovered=null;
+      const start=point(event),before=new Set(selected);
+      try {
+        const geometry=tool()==='pan' ? [] : bulkGeometry();
+        gesture={id:event.pointerId,kind:tool(),before,start,previous:start,clientX:event.clientX,clientY:event.clientY,
+          scrollX:$('selection-viewport').scrollLeft,scrollY:$('selection-viewport').scrollTop,
+          remove:$('selection-action').value==='remove',geometry,touched:new Set()};
+        svg.setPointerCapture(event.pointerId);
+        moveGesture(event);
+      } catch(error) {cancelGesture();report(`Could not select this geometry: ${error.message}`);}
+    });
+    svg.addEventListener('pointermove',event=>{
+      if(gesture)moveGesture(event);
+      else if(tool()==='brush')showBrush(point(event));
+    });
+    svg.addEventListener('pointerup',event=>{
+      if(!gesture || gesture.id!==event.pointerId)return;
+      moveGesture(event);const previous=gesture;gesture=null;
+      if(svg.hasPointerCapture(event.pointerId))svg.releasePointerCapture(event.pointerId);
+      overlay.replaceChildren();if(previous.kind==='pan')return;
+      remember(previous.before);lastIndex=null;update();
+      $('selection-hover').textContent=`${selected.size} lines / marks selected`;
+    });
+    for(const name of ['pointercancel','lostpointercapture'])svg.addEventListener(name,event=>{if(gesture?.id===event.pointerId)cancelGesture();});
+    svg.addEventListener('pointerleave',()=>{if(!gesture)overlay.replaceChildren();});
+  }
+  function updateTool() {
+    cancelGesture();overlay?.replaceChildren();
+    if(hovered!==null)visuals[hovered]?.classList.remove('is-hovered');hovered=null;
+    $('selection-preview').dataset.tool=tool();
+    $('selection-action').disabled=['click','pan'].includes(tool());
+    $('selection-brush-field').hidden=tool()!=='brush';
+    $('selection-brush-value').textContent=`${$('selection-brush-size').value} px`;
+    $('selection-tool-help').textContent={click:'Click to toggle one line; Shift-click adds a range.',
+      brush:'Drag across lines to select every whole path the brush touches. Use Remove to erase from the selection.',
+      box:'Drag a rectangle. Every whole line crossing or inside it is selected, even when both ends are outside.',
+      pan:'Drag to move around a zoomed preview. This keeps your selection unchanged.'}[tool()];
+  }
   function showPass() {
+    cancelGesture();history=[];canvas=overlay=null;
     drawing=null;selected=new Set();lastIndex=null;visuals=[];hits=[];candidates=[];hovered=null;
     $('selection-preview').replaceChildren();report('');
     try {
@@ -113,8 +228,9 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
           const matrix=svg.getScreenCTM(),point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
           return nearestPolyline(candidates,point.x,point.y,8/Math.hypot(matrix.a,matrix.b)) ?? index;
         }
-        hit.addEventListener('click',event=>select(pick(event),event.shiftKey));
+        hit.addEventListener('click',event=>{if(tool()==='click')select(pick(event),event.shiftKey);});
         hit.addEventListener('pointermove',event=>{
+          if(tool()!=='click')return;
           if(hovered!==null)visuals[hovered].classList.remove('is-hovered');
           hovered=pick(event);visuals[hovered].classList.add('is-hovered');
           $('selection-hover').textContent=`Line / mark ${hovered+1}`;
@@ -140,6 +256,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
         candidates.push({index,points,bounds});
       }
       svg.addEventListener('pointerleave',()=>{if(hovered!==null)visuals[hovered].classList.remove('is-hovered');hovered=null;});
+      setupGestures(svg);updateTool();
       $('selection-preview').style.aspectRatio=`${drawing.width}/${drawing.height}`;
       $('selection-first').value='1';$('selection-last').value=String(drawing.marks.length);
       $('selection-first').max=$('selection-last').max=String(drawing.marks.length);
@@ -166,7 +283,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     if (!value) {report('Generate an up-to-date drawing, or load the saved local job.');return;}
     load({title:value.title,passes:[{name:'All visible lines',svg:value.svg}]});
   }
-  function zoom() {$('selection-preview').style.width=`${Number($('selection-zoom').value)*100}%`;}
+  function zoom() {cancelGesture();overlay?.replaceChildren();$('selection-preview').style.width=`${Number($('selection-zoom').value)*100}%`;}
   function output() {
     return {title:`${source.title} · selected lines`,machine:source.machine,
       summary:`${selected.size} selected lines / marks · ${drawing.width} × ${drawing.height} mm`,
@@ -177,6 +294,8 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     if (!drawing) {if(getDrawing())loadPreview();else if(local)loadJob();else report('Generate a drawing or open an exported SVG.');}
   });
   $('selection-close').addEventListener('click',()=>$('selection-dialog').close());
+  $('selection-dialog').addEventListener('close',cancelGesture);
+  $('selection-dialog').addEventListener('cancel',event=>{if(gesture){event.preventDefault();cancelGesture();}});
   $('selection-load-preview').addEventListener('click',loadPreview);
   $('selection-load-job').addEventListener('click',loadJob);
   $('selection-pass').addEventListener('change',showPass);
@@ -191,12 +310,16 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
   });
   $('selection-color').addEventListener('input',update);
   $('selection-zoom').addEventListener('change',zoom);
-  $('selection-all').addEventListener('click',()=>{selected=new Set(drawing.marks.map((_,i)=>i));update();});
-  $('selection-none').addEventListener('click',()=>{selected.clear();lastIndex=null;update();});
+  $('selection-tool').addEventListener('change',updateTool);
+  $('selection-action').addEventListener('change',()=>{cancelGesture();overlay?.replaceChildren();});
+  $('selection-brush-size').addEventListener('input',updateTool);
+  $('selection-undo').addEventListener('click',()=>{if(history.length){selected=history.pop();lastIndex=null;update();}});
+  $('selection-all').addEventListener('click',()=>{const before=selected;selected=new Set(drawing.marks.map((_,i)=>i));remember(before);update();});
+  $('selection-none').addEventListener('click',()=>{const before=selected;selected=new Set();lastIndex=null;remember(before);update();});
   $('selection-range').addEventListener('click',()=>{
     const first=$('selection-first').valueAsNumber,last=$('selection-last').valueAsNumber;
     if(!Number.isInteger(first)||!Number.isInteger(last)||first<1||last<first||last>drawing.marks.length){report('Enter a line range within this drawing, with the first number before the last.');return;}
-    report('');for(let i=first-1;i<last;i++)selected.add(i);update();
+    const before=new Set(selected);report('');for(let i=first-1;i<last;i++)selected.add(i);remember(before);update();
   });
   $('selection-download').addEventListener('click',()=>{
     try {download(new Blob([output().passes[0].svg],{type:'image/svg+xml'}),'selected-lines.svg');}
@@ -206,5 +329,5 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     try {onUse(output());$('selection-dialog').close();}
     catch(error) {report(error.message);}
   });
-  update();
+  updateTool();update();
 }
