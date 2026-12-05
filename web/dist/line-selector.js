@@ -54,6 +54,23 @@ function inherited(node, attribute, fallback) {
   return fallback;
 }
 
+export function combineDrawings(svgs) {
+  if(!Array.isArray(svgs) || !svgs.length || svgs.length>4)throw new Error('Load between one and four pen passes.');
+  const drawings=svgs.map(parseDrawing),first=drawings[0];
+  const pageAttributes=new Set(['width','height','viewBox','preserveAspectRatio']);
+  const root=document.createElementNS(NS,'svg');
+  for(const name of pageAttributes)if(first.root.hasAttribute(name))root.setAttribute(name,first.root.getAttribute(name));
+  for(const drawing of drawings) {
+    if([...pageAttributes].some(name=>drawing.root.getAttribute(name)!==first.root.getAttribute(name)))throw new Error('Pen passes must share the same page dimensions and viewBox.');
+    // Keep each pass's root styles and transform scoped to its own geometry.
+    const group=document.createElementNS(NS,'g');
+    for(const attr of drawing.root.attributes)if(!pageAttributes.has(attr.name))group.setAttribute(attr.name,attr.value);
+    for(const child of drawing.root.children)group.append(child.cloneNode(true));
+    root.append(group);
+  }
+  return {root,marks:[...root.querySelectorAll(shapes)],width:first.width,height:first.height};
+}
+
 export function selectedSvg(drawing, selected, color) {
   if (!selected.size || [...selected].some(index=>!Number.isInteger(index) || index<0 || index>=drawing.marks.length)) throw new Error('Select at least one line.');
   if (!/^#[\da-f]{6}$/i.test(color)) throw new Error('Choose an ink color.');
@@ -212,8 +229,8 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     drawing=null;selected=new Set();lastIndex=null;visuals=[];hits=[];candidates=[];hovered=null;
     $('selection-preview').replaceChildren();report('');
     try {
-      const pass=source.passes[Number($('selection-pass').value)];
-      drawing=parseDrawing(pass.svg);
+      const all=$('selection-pass').value==='all',pass=source.passes[Number($('selection-pass').value)];
+      drawing=all ? combineDrawings(source.passes.map(pass=>pass.svg)) : parseDrawing(pass.svg);
       const svg=drawing.root.cloneNode(true);
       svg.setAttribute('width','100%');svg.setAttribute('height','auto');
       visuals=[...svg.querySelectorAll(shapes)];
@@ -238,6 +255,9 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
         mark.parentElement.append(hit);hits.push(hit);
       }
       $('selection-preview').append(svg);
+      $('selection-preview').style.aspectRatio=`${drawing.width}/${drawing.height}`;
+      fitPreview();
+      $('selection-viewport').scrollLeft=$('selection-viewport').scrollTop=0;
       // Cache path vertices in root SVG coordinates so hit areas overlapping dense lines
       // select the nearest geometry instead of whichever path happens to be last in the DOM.
       const inverse=svg.getScreenCTM().inverse();
@@ -257,17 +277,19 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
       }
       svg.addEventListener('pointerleave',()=>{if(hovered!==null)visuals[hovered].classList.remove('is-hovered');hovered=null;});
       setupGestures(svg);updateTool();
-      $('selection-preview').style.aspectRatio=`${drawing.width}/${drawing.height}`;
       $('selection-first').value='1';$('selection-last').value=String(drawing.marks.length);
       $('selection-first').max=$('selection-last').max=String(drawing.marks.length);
-      $('selection-source-name').textContent=`${source.title} · ${pass.name}`;
+      $('selection-source-name').textContent=`${source.title} · ${all ? `All ${source.passes.length} pen passes` : pass.name}`;
       $('selection-alignment').textContent=source.machine ? `Original job alignment: ${source.machine.model}, ${Number(((source.machine.distance_scale ?? 1)*100).toFixed(2))}% distance calibration. Keep the sheet fixed and use the same home position.` : 'Page size and line positions stay unchanged. For an overlay, keep the same sheet position, home position, machine, and distance calibration as the first pass.';
     } catch(error) {report(error.message);}
     update();
   }
   function load(value) {
     source=value;
-    $('selection-pass').replaceChildren(...value.passes.map((pass,index)=>new Option(`${index+1}. ${pass.name}`,String(index))));
+    const options=value.passes.map((pass,index)=>new Option(`${index+1}. ${pass.name} only`,String(index)));
+    if(value.passes.length>1)options.unshift(new Option('All pen passes · full drawing','all'));
+    $('selection-pass').replaceChildren(...options);
+    $('selection-pass').value=value.passes.length>1 ? 'all' : '0';
     $('selection-pass-field').hidden=value.passes.length<2;
     $('selection-zoom').value='1';zoom();showPass();
   }
@@ -283,7 +305,16 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     if (!value) {report('Generate an up-to-date drawing, or load the saved local job.');return;}
     load({title:value.title,passes:[{name:'All visible lines',svg:value.svg}]});
   }
-  function zoom() {cancelGesture();overlay?.replaceChildren();$('selection-preview').style.width=`${Number($('selection-zoom').value)*100}%`;}
+  function fitPreview() {
+    if(!drawing)return;
+    const viewport=$('selection-viewport'),style=getComputedStyle(viewport);
+    const width=viewport.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+    const height=viewport.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+    if(width<=0 || height<=0)return;
+    const fit=Math.min(width,height*drawing.width/drawing.height);
+    $('selection-preview').style.width=`${fit*Number($('selection-zoom').value)}px`;
+  }
+  function zoom() {cancelGesture();overlay?.replaceChildren();fitPreview();$('selection-viewport').scrollLeft=$('selection-viewport').scrollTop=0;}
   function output() {
     return {title:`${source.title} · selected lines`,machine:source.machine,
       summary:`${selected.size} selected lines / marks · ${drawing.width} × ${drawing.height} mm`,
@@ -294,7 +325,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     if (!drawing) {if(getDrawing())loadPreview();else if(local)loadJob();else report('Generate a drawing or open an exported SVG.');}
   });
   $('selection-close').addEventListener('click',()=>$('selection-dialog').close());
-  $('selection-dialog').addEventListener('close',cancelGesture);
+  $('selection-dialog').addEventListener('close',()=>{cancelGesture();request++;});
   $('selection-dialog').addEventListener('cancel',event=>{if(gesture){event.preventDefault();cancelGesture();}});
   $('selection-load-preview').addEventListener('click',loadPreview);
   $('selection-load-job').addEventListener('click',loadJob);
@@ -329,5 +360,6 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     try {onUse(output());$('selection-dialog').close();}
     catch(error) {report(error.message);}
   });
+  new ResizeObserver(fitPreview).observe($('selection-viewport'));
   updateTool();update();
 }

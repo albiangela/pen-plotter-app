@@ -62,6 +62,8 @@ For a second layer, open **Select lines → Load saved local job**, click the pa
 
 To grab several lines, choose **Brush select** or **Box select** in the **Selection tool** menu above the preview. Brush across the lines, or drag a rectangle across them: every touched whole path is included, even if its endpoints lie outside the box. **Drag action → Remove from selection** subtracts lines; **Undo selection** reverses one complete drag (up to 20 changes). Brush radius is measured in screen pixels, so zooming in lets you target smaller groups. **Pan preview** moves a zoomed view without editing the selection. Escape cancels an active drag. Mouse, pen, and touch use the same tools.
 
+Saved jobs open with **All pen passes · full drawing**, including both subject and background inks. Use **Show pen passes** to focus on one ink if needed. **Fit** displays the entire page in the available preview area, including portrait pages; zooming only changes the editor view. Selections across inks become one new pen pass while preserving the original coordinates and transforms.
+
 ## Run or host the website
 
 ```sh
