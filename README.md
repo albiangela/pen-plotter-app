@@ -2,7 +2,65 @@
 
 Turn a photo into pen-and-ink artwork, with a browser studio, an interactive notebook, and a local AxiDraw A4/A3 workflow.
 
-[Open the studio](https://albiangela.github.io/pen-plotter-app/) · [Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md) · [GitHub Pages setup](docs/GITHUB_PAGES.md)
+[Open the studio](https://albiangela.github.io/pen-plotter-app/) · [Windows setup](WINDOWS.md) · [Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md)
+
+## Start here
+
+**Just want to make a drawing?** [Open Photo / Ink in your browser](https://albiangela.github.io/pen-plotter-app/). There is nothing to install. To control an AxiDraw by USB, install the local studio below.
+
+### Get the app folder
+
+Use **`Photo-Ink`** as the app folder name in these instructions.
+
+- **Windows package:** extract `Photo-Ink-Windows.zip`. It already contains a `Photo-Ink` folder.
+- **GitHub download:** open [the repository](https://github.com/albiangela/pen-plotter-app), click **Code → Download ZIP**, and extract it. Rename the extracted `pen-plotter-app-main` folder to `Photo-Ink`.
+
+Put `Photo-Ink` in **Documents** before installing. Open it: you should see `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` directly inside. Do not run setup from inside the ZIP. If you already installed the app under another name, follow the [move or rename instructions](WINDOWS.md#repair-update-or-remove) before changing its folder.
+
+If you prefer Git, run this from the directory where you want to keep the app:
+
+```sh
+git clone https://github.com/albiangela/pen-plotter-app.git Photo-Ink
+```
+
+The GitHub repository address still uses `pen-plotter-app`; the downloaded app folder is `Photo-Ink`.
+
+### Windows: install and open
+
+For **64-bit Intel/AMD Windows 10 or 11**:
+
+1. Open the extracted **`Photo-Ink`** folder.
+2. Double-click **Install Photo Ink.bat** and wait for setup to finish. It installs Python and the required packages, then opens the studio.
+3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in `Photo-Ink`.
+
+Keep the console window open while using the studio. Press **Ctrl+C** there to stop it. Internet access is needed for setup and for loading the photo tools. See [Windows help](WINDOWS.md) if anything goes wrong.
+
+### macOS or Linux: install and open
+
+1. Have **Python 3.12** installed, then put the extracted `Photo-Ink` folder in **Documents** as described above.
+2. Open **Terminal** and run these commands, one line at a time:
+
+```sh
+cd ~/Documents/Photo-Ink
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-axidraw.txt
+python studio_server.py --open
+```
+
+If you saved the folder elsewhere, change the first line to its actual path. If `python3.12` is not found, install Python 3.12 before continuing. Setup needs internet access and includes the AxiDraw driver.
+
+The studio opens at <http://127.0.0.1:8766/>. Keep Terminal open; press **Ctrl+C** there to stop it. To open the studio another day, run:
+
+```sh
+cd ~/Documents/Photo-Ink
+source .venv/bin/activate
+python studio_server.py --open
+```
+
+Choose the folder name and location before setup. If you move or rename an installed macOS/Linux copy, stop the studio, delete only `.venv` inside the app folder, and repeat the setup commands at the new location.
+
+## What you can make
 
 The studio has a dark workspace, a large paper preview, and **Photo → Draw → Plot & export** stages, informed by [PlotterForge](https://github.com/AdrienLF/plotterforge). The Plot stage reviews the page, color passes, and drawing/travel distances before export. See [Acknowledgments](ACKNOWLEDGMENTS.md).
 
@@ -17,22 +75,21 @@ The studio has a dark workspace, a large paper preview, and **Photo → Draw →
 
 The website processes images in your browser. Photo drawing downloads its Python runtime on the first visit; a connection to the runtime CDN is needed to initialize it. Text writing and paper guides work without that runtime or a photo. The notebook runs locally on your computer. No images or example artwork are bundled in this repository.
 
-## Install the local studio on Windows
+## Run the notebook (optional)
 
-On 64-bit Intel/AMD Windows 10 or 11, extract the Windows ZIP (or keep this repository in a permanent folder) and double-click **Install Photo Ink.bat**. Setup installs Python 3.12 if needed, installs the dependencies in `.venv-windows`, creates desktop/Start menu shortcuts, and opens the studio. After setup, double-click **Photo Ink** or **Open Photo Ink.bat**. Keep the console window open while using the app. Internet access is required for installation and the photo runtime. See [Windows installation and troubleshooting](WINDOWS.md).
+Complete the local studio setup above first. Then open a terminal in **`Photo-Ink`** and activate its Python environment:
 
-## Run the notebook
+- **Windows:** open `Photo-Ink` in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
+- **macOS/Linux:** open Terminal, run `cd ~/Documents/Photo-Ink`, then `source .venv/bin/activate`. Adjust the path if you kept the folder elsewhere.
 
-Use Python 3.10 or later. From the repository directory:
+In that same terminal, run:
 
 ```sh
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt jupyterlab
+python -m pip install jupyterlab
 jupyter lab photo-plotters.ipynb
 ```
 
-On Windows, activate with `.venv\Scripts\activate` instead. You can also open the notebook in VS Code and select the environment where you installed the requirements.
+You can also open `Photo-Ink/photo-plotters.ipynb` in VS Code and select the environment created during setup.
 
 Run the first two code cells to open the workbench. Choose your own photo using the path field or upload button, then choose a method and adjust its controls. Exports go into timestamped folders under `output/`.
 
@@ -51,12 +108,7 @@ For relaxed Voronoi dots, use `pp.voronoi_stipple(photo, n_points=2500, iteratio
 
 ## Use your AxiDraw A4/A3
 
-Install the optional official driver in Python 3.10–3.12, then open the local studio:
-
-```sh
-python -m pip install -r requirements-axidraw.txt
-python studio_server.py --open
-```
+The local studio setup above includes the official driver. On Windows, double-click **Open Photo Ink.bat** in `Photo-Ink`. On macOS/Linux, use the three reopening commands above.
 
 In **Plot & export**, choose your model and USB device. Use **Estimate**, then **Send to AxiDraw** and **Pen loaded — start pass**. The built-in 20 mm machine test works without a photo. Paper guides can also be sent directly. Estimation does not move hardware; Start, Resume, Return home, and pen controls do. The command-line helper remains available for exported SVGs. Read the [AxiDraw guide](docs/PLOTTER_WORKFLOW.md) for pen calibration, selecting a USB port, multi-color passes, and saved resume state. Job artwork stays under `~/.photo-ink/`.
 
@@ -71,6 +123,8 @@ Saved jobs open with **All pen passes · full drawing**, including both subject 
 Under **Offset selected lines**, enter signed **X / Y offsets in mm** (up to ±50 mm). Positive X moves right, positive Y moves down in the page view; negative values move left or up. The shifted pass appears in the chosen ink color against dashed gray original positions. Selection tools still act on the original paths. **Reset offset** restores their original positions. Offsets that put selected paths outside the page are flagged and cannot be downloaded or sent. Use **Use in local plotter → Estimate → Send → Start pass** to plot the previewed shift with the saved calibration. Changing the offset requires using the selection again; an already queued job keeps its frozen copy. Loading another drawing resets the offset to zero.
 
 ## Run or host the website
+
+After setup, open a terminal in **`Photo-Ink`**, activate the same Python environment as above, and run:
 
 ```sh
 python -m http.server 8765 --directory web/dist

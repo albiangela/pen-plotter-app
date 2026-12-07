@@ -8,7 +8,8 @@ FILES = (
     'check_install.py', 'WINDOWS.md', 'README.md', 'GUIDE.md', 'ACKNOWLEDGMENTS.md',
     'requirements.txt', 'requirements-axidraw.txt', 'studio_server.py',
     'axidraw_job.py', 'plot_timing.py', 'photoplot.py', 'photo_explorer.py',
-    'photo-plotters.ipynb', 'docs/PLOTTER_WORKFLOW.md',
+    'photo-plotters.ipynb', 'docs/PLOTTER_WORKFLOW.md', 'docs/GITHUB_PAGES.md',
+    'web/README.md',
 )
 
 

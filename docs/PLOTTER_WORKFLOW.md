@@ -2,6 +2,42 @@
 
 The studio runs in two ways. The public GitHub Pages edition creates drawings and downloads SVGs. Run `studio_server.py` on your computer to use the same interface with **Send to AxiDraw**, pen controls, estimation, pause/resume, and prompts between colors. The local server calls the official AxiDraw Python API through `axidraw_job.py`; your browser does not implement a USB driver.
 
+## Install local plotting support
+
+Use **`Photo-Ink`** as the app folder name. Choose its name and location before installing.
+
+1. Get `Photo-Ink-Windows.zip`, or open [the GitHub repository](https://github.com/albiangela/pen-plotter-app) and choose **Code → Download ZIP**.
+2. Extract the ZIP. The Windows package already contains `Photo-Ink`. For a GitHub download, rename `pen-plotter-app-main` to **`Photo-Ink`**.
+3. Put `Photo-Ink` in **Documents**. Open it and check that `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` are directly inside. Do not run setup from inside the ZIP.
+
+### Windows
+
+For **64-bit Intel/AMD Windows 10 or 11**:
+
+1. In `Photo-Ink`, double-click **Install Photo Ink.bat**.
+2. Keep the setup window open and wait. It installs Python and the required packages, including the AxiDraw driver, then opens the studio.
+3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in `Photo-Ink`.
+
+### macOS or Linux
+
+With **Python 3.12** installed, open Terminal and run these lines one at a time:
+
+```sh
+cd ~/Documents/Photo-Ink
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-axidraw.txt
+python studio_server.py --open
+```
+
+If the folder is elsewhere, change the first line to its actual path. If `python3.12` is not found, install Python 3.12 before continuing.
+
+### Once the studio opens
+
+The address is <http://127.0.0.1:8766/>. Keep the console or Terminal window open while using it; press **Ctrl+C** there to stop it. On Windows, answer **Y** if asked to terminate the batch job. Internet access is needed for setup and for loading the photo tools. Installation does not move the plotter.
+
+If you move or rename an installed copy, stop the studio and delete only its Python environment folder (`.venv-windows` on Windows or `.venv` on macOS/Linux), then repeat setup at the new location. Saved jobs remain in your home folder under `.photo-ink`.
+
 ## What to learn from PlotterForge
 
 The reference is [AdrienLF/plotterforge](https://github.com/AdrienLF/plotterforge), reviewed at commit [`35a287f`](https://github.com/AdrienLF/plotterforge/tree/35a287f03ca17d63a63be1773406d23471e8964b).
@@ -27,13 +63,15 @@ One detail to watch when studying any controller: a command being accepted is no
 
 ## Plot directly from the program
 
-After installing the optional driver below, start the studio once:
+On Windows, double-click **Open Photo Ink.bat** in `Photo-Ink`. On macOS/Linux, open Terminal and run:
 
 ```sh
+cd ~/Documents/Photo-Ink
+source .venv/bin/activate
 python studio_server.py --open
 ```
 
-This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
+Change the path if you kept `Photo-Ink` elsewhere. This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
 
 1. Connect the AxiDraw by USB and power, put the carriage at its starting corner, and secure the sheet. Open **Plot & export** and select A4 or A3. USB detection only lists devices; it does not move them. If several are connected, select the intended port.
 2. Use the visible **Control the pen** section. Click **Raise pen ↑** or **Lower pen ↓** to move only the pen holder. The **Raised position (%)** and **Lowered position (%)** fields set the targets; changing a field alone does not move it. Click its button to apply the new value. Adjust the pen mounting to check clearance and light contact. Drawing and travel speed are under **Drawing speed & setup**.
@@ -104,16 +142,14 @@ In the local studio, open **Plot & export → Distance calibration**. The defaul
 
 Start a new **Machine test · 20 mm square** and measure both sides before plotting a full guide. A uniform correction is appropriate when both axes have the same proportional error; unequal or inconsistent errors need further diagnosis. The SVG dimensions and paper limits stay unchanged: the local driver adjusts motor steps per millimetre, with speed and acceleration limits reduced when necessary. Queued and paused jobs retain their original calibration for every pen pass and resume. Finish or clear an old job before sending a newly calibrated one. Command-line jobs use an explicit `--distance-scale 1.25` for the same 125% correction; the browser's saved USB profile is not automatically applied to CLI jobs.
 
-## Install local plotting support
+## Use command-line plotting (optional)
 
-Use Python 3.10–3.12 for the optional official API. In the repository's virtual environment:
+The local studio buttons are enough for normal plotting. To use the commands below, first open a terminal in **`Photo-Ink`** and activate the environment created during setup:
 
-```sh
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-axidraw.txt
-```
+- **Windows:** open `Photo-Ink` in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
+- **macOS/Linux:** open Terminal, run `cd ~/Documents/Photo-Ink`, then `source .venv/bin/activate`. Adjust the path if needed.
 
-The second file uses the vendor's official distribution URL. `axidraw_job.py` imports the driver only when an operation needs it; the drawing website and unit tests do not require a USB driver.
+Put your exported SVG in `Photo-Ink` or use its full path in the commands.
 
 **Machine model and USB port are separate choices.** `--model A4` chooses driver model 1; `--model A3` chooses model 2. If both machines are connected, choose the correct serial device using `--port /path/to/device` instead of relying on automatic device selection. List ports without moving anything using `python -m serial.tools.list_ports`.
 

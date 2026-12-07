@@ -2,7 +2,9 @@
 
 This static website runs the Photo / Ink drawing engine inside a browser worker. It starts with an empty canvas and asks visitors to choose their own photo; no images are bundled. The public edition has no application server, accounts, or image uploads. The optional local studio adds USB control through a loopback Python server.
 
-From the repository root:
+For installation and USB plotting, follow the [easy setup instructions](../README.md#start-here). The app folder is **`Photo-Ink`**.
+
+To preview just the website after setup, open a terminal in `Photo-Ink` (the folder containing `studio_server.py`, not the `web` subfolder), activate the Python environment created during setup, and run:
 
 ```sh
 python -m http.server 8765 --directory web/dist
@@ -17,7 +19,7 @@ The worker loads [Pyodide 0.27.7](https://pyodide.org/en/0.27.7/usage/webworker.
 - `dist/methods.json` contains the slider definitions and presets from `photo_explorer.py`.
 - `dist/app.js`, `dist/engine.js`, and `dist/style.css` provide the interface, worker, and styles.
 
-Keep the engine, PNG renderer, method definitions, and presets synchronized with the notebook when changing them. The static edition does not access the plotter. For local USB controls, run `python studio_server.py --open` from the repository root; the server serves this same interface and enables `local-plotter.js`.
+Keep the engine, PNG renderer, method definitions, and presets synchronized with the notebook when changing them. The static edition does not access the plotter. For local USB controls after setup, double-click **Open Photo Ink.bat** on Windows, or run `python studio_server.py --open` from `Photo-Ink` with `.venv` activated on macOS/Linux. The server serves this same interface and enables `local-plotter.js`.
 
 To deploy, enable GitHub Pages with **GitHub Actions** as its source. The repository's Pages workflow tests and publishes `dist/`; it works under a project URL such as `/photo-ink/` because resources use relative paths. No hosting credentials belong in the repository. The earlier ChatGPT Site is a separate deployment.
 
