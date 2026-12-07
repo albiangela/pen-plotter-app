@@ -4,33 +4,33 @@ The studio runs in two ways. The public GitHub Pages edition creates drawings an
 
 ## Install local plotting support
 
-Use **`Photo-Ink`** as the app folder name. Choose its name and location before installing.
+Keep the folder name supplied by your download. No renaming is needed.
 
-1. Get `Photo-Ink-Windows.zip`, or open [the GitHub repository](https://github.com/albiangela/pen-plotter-app) and choose **Code → Download ZIP**.
-2. Extract the ZIP. The Windows package already contains `Photo-Ink`. For a GitHub download, rename `pen-plotter-app-main` to **`Photo-Ink`**.
-3. Put `Photo-Ink` in **Documents**. Open it and check that `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` are directly inside. Do not run setup from inside the ZIP.
+1. Open [the GitHub repository](https://github.com/albiangela/pen-plotter-app) and choose **Code → Download ZIP**, or use the supplied `pen-plotter-app-windows.zip` package.
+2. Extract the ZIP. The GitHub download contains **`pen-plotter-app-main`**; the Windows package contains **`pen-plotter-app`**.
+3. Put the extracted app folder in **Documents**. Open it and check that `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` are directly inside. Do not run setup from inside the ZIP.
 
 ### Windows
 
 For **64-bit Intel/AMD Windows 10 or 11**:
 
-1. In `Photo-Ink`, double-click **Install Photo Ink.bat**.
+1. In the app folder, double-click **Install Photo Ink.bat**.
 2. Keep the setup window open and wait. It installs Python and the required packages, including the AxiDraw driver, then opens the studio.
-3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in `Photo-Ink`.
+3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in the app folder.
 
 ### macOS or Linux
 
 With **Python 3.12** installed, open Terminal and run these lines one at a time:
 
 ```sh
-cd ~/Documents/Photo-Ink
+cd ~/Documents/pen-plotter-app-main
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-axidraw.txt
 python studio_server.py --open
 ```
 
-If the folder is elsewhere, change the first line to its actual path. If `python3.12` is not found, install Python 3.12 before continuing.
+The commands use the GitHub ZIP folder. For a Git clone or Windows package, use `~/Documents/pen-plotter-app` instead. If the folder is elsewhere, use its actual path. If `python3.12` is not found, install Python 3.12 before continuing.
 
 ### Once the studio opens
 
@@ -63,15 +63,15 @@ One detail to watch when studying any controller: a command being accepted is no
 
 ## Plot directly from the program
 
-On Windows, double-click **Open Photo Ink.bat** in `Photo-Ink`. On macOS/Linux, open Terminal and run:
+On Windows, double-click **Open Photo Ink.bat** in the app folder. On macOS/Linux, open Terminal and run:
 
 ```sh
-cd ~/Documents/Photo-Ink
+cd ~/Documents/pen-plotter-app-main
 source .venv/bin/activate
 python studio_server.py --open
 ```
 
-Change the path if you kept `Photo-Ink` elsewhere. This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
+Use the actual app folder path if its name or location differs. This opens <http://127.0.0.1:8766/>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.
 
 1. Connect the AxiDraw by USB and power, put the carriage at its starting corner, and secure the sheet. Open **Plot & export** and select A4 or A3. USB detection only lists devices; it does not move them. If several are connected, select the intended port.
 2. Use the visible **Control the pen** section. Click **Raise pen ↑** or **Lower pen ↓** to move only the pen holder. The **Raised position (%)** and **Lowered position (%)** fields set the targets; changing a field alone does not move it. Click its button to apply the new value. Adjust the pen mounting to check clearance and light contact. Drawing and travel speed are under **Drawing speed & setup**.
@@ -144,12 +144,12 @@ Start a new **Machine test · 20 mm square** and measure both sides before plott
 
 ## Use command-line plotting (optional)
 
-The local studio buttons are enough for normal plotting. To use the commands below, first open a terminal in **`Photo-Ink`** and activate the environment created during setup:
+The local studio buttons are enough for normal plotting. To use the commands below, first open a terminal in the app folder and activate the environment created during setup:
 
-- **Windows:** open `Photo-Ink` in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
-- **macOS/Linux:** open Terminal, run `cd ~/Documents/Photo-Ink`, then `source .venv/bin/activate`. Adjust the path if needed.
+- **Windows:** open the app folder in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
+- **macOS/Linux:** open Terminal, run `cd ~/Documents/pen-plotter-app-main`, then `source .venv/bin/activate`. Adjust the path if needed.
 
-Put your exported SVG in `Photo-Ink` or use its full path in the commands.
+Put your exported SVG in the app folder or use its full path in the commands.
 
 **Machine model and USB port are separate choices.** `--model A4` chooses driver model 1; `--model A3` chooses model 2. If both machines are connected, choose the correct serial device using `--port /path/to/device` instead of relying on automatic device selection. List ports without moving anything using `python -m serial.tools.list_ports`.
 

@@ -14,7 +14,7 @@ FILES = (
 
 
 def build(destination=None):
-    destination = Path(destination) if destination else ROOT / 'dist' / 'Photo-Ink-Windows.zip'
+    destination = Path(destination) if destination else ROOT / 'dist' / 'pen-plotter-app-windows.zip'
     destination.parent.mkdir(parents=True, exist_ok=True)
     files = [ROOT / name for name in FILES]
     files += sorted(path for path in (ROOT / 'web' / 'dist').rglob('*')
@@ -25,7 +25,7 @@ def build(destination=None):
             content = path.read_bytes()
             if path.suffix in {'.bat', '.ps1'}:
                 content = content.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
-            archive.writestr('Photo-Ink/' + path.relative_to(ROOT).as_posix(), content)
+            archive.writestr('pen-plotter-app/' + path.relative_to(ROOT).as_posix(), content)
     print(f'Created {destination} ({destination.stat().st_size:,} bytes)')
     return destination
 

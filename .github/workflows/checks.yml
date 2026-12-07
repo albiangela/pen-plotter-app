@@ -48,17 +48,17 @@ jobs:
         run: |
           python build_windows_package.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath dist/Photo-Ink-Windows.zip -DestinationPath "$env:RUNNER_TEMP\Photo Ink test & spaces"
+          Expand-Archive -LiteralPath dist/pen-plotter-app-windows.zip -DestinationPath "$env:RUNNER_TEMP\Photo Ink test & spaces"
       - name: Install package dependencies with Windows PowerShell
         shell: powershell
         run: |
-          $setup = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\Photo-Ink\install-windows.ps1'
+          $setup = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\pen-plotter-app\install-windows.ps1'
           & $setup -NoShortcut -PythonExe (Get-Command python).Source
       - name: Check Windows job locks, saved files, and HTTP server
         shell: powershell
         run: |
-          $python = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\Photo-Ink\.venv-windows\Scripts\python.exe'
+          $python = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\pen-plotter-app\.venv-windows\Scripts\python.exe'
           & $python -m unittest -v test_axidraw_job test_studio_server test_plot_timing
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $launcher = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\Photo-Ink\Open Photo Ink.bat'
+          $launcher = Join-Path $env:RUNNER_TEMP 'Photo Ink test & spaces\pen-plotter-app\Open Photo Ink.bat'
           & $launcher --check

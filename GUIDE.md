@@ -2,9 +2,9 @@
 
 The public browser version is live at **[Photo / Ink](https://photo-ink-studio.albi-angela.chatgpt.site)**. Share that link with anyone. It includes all nine methods, color layers, SVG/PNG downloads, and a ZIP with separate color SVGs and settings. Photos are processed in each visitor's browser. The first visit downloads the drawing tools; no notebook installation is needed. Website source is in `web/`.
 
-**First time here?** Follow the [easy setup instructions](README.md#start-here) or [Windows steps](WINDOWS.md). The app folder is **`Photo-Ink`**. For the notebook, follow [Run the notebook](README.md#run-the-notebook-optional), then open `photo-plotters.ipynb` inside that folder, select the environment created during setup, and run the first two code cells.
+**First time here?** Follow the [easy setup instructions](README.md#start-here) or [Windows steps](WINDOWS.md). The GitHub ZIP extracts to **`pen-plotter-app-main`**; the Windows package extracts to **`pen-plotter-app`**. Keep the supplied folder name. For the notebook, follow [Run the notebook](README.md#run-the-notebook-optional), then open `photo-plotters.ipynb` inside that folder, select the environment created during setup, and run the first two code cells.
 
-If widgets are missing, run this in the notebook opened from `Photo-Ink`, then restart its kernel:
+If widgets are missing, run this in the notebook opened from the app folder, then restart its kernel:
 
 ```python
 %pip install -r requirements.txt

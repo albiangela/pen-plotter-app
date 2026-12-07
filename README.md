@@ -10,55 +10,55 @@ Turn a photo into pen-and-ink artwork, with a browser studio, an interactive not
 
 ### Get the app folder
 
-Use **`Photo-Ink`** as the app folder name in these instructions.
+Keep the folder name that comes with your download:
 
-- **Windows package:** extract `Photo-Ink-Windows.zip`. It already contains a `Photo-Ink` folder.
-- **GitHub download:** open [the repository](https://github.com/albiangela/pen-plotter-app), click **Code → Download ZIP**, and extract it. Rename the extracted `pen-plotter-app-main` folder to `Photo-Ink`.
+- **GitHub download:** open [the repository](https://github.com/albiangela/pen-plotter-app), click **Code → Download ZIP**, and extract `pen-plotter-app-main.zip`. The app folder is **`pen-plotter-app-main`**.
+- **Windows package:** extract `pen-plotter-app-windows.zip`. The app folder is **`pen-plotter-app`**.
 
-Put `Photo-Ink` in **Documents** before installing. Open it: you should see `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` directly inside. Do not run setup from inside the ZIP. If you already installed the app under another name, follow the [move or rename instructions](WINDOWS.md#repair-update-or-remove) before changing its folder.
+Put the extracted app folder in **Documents** before installing. Open it: you should see `Install Photo Ink.bat`, `studio_server.py`, and `requirements.txt` directly inside. Do not run setup from inside the ZIP. There is no need to rename it. Existing installations can keep their current folder name.
 
 If you prefer Git, run this from the directory where you want to keep the app:
 
 ```sh
-git clone https://github.com/albiangela/pen-plotter-app.git Photo-Ink
+git clone https://github.com/albiangela/pen-plotter-app.git
 ```
 
-The GitHub repository address still uses `pen-plotter-app`; the downloaded app folder is `Photo-Ink`.
+Git creates a folder named `pen-plotter-app`.
 
 ### Windows: install and open
 
 For **64-bit Intel/AMD Windows 10 or 11**:
 
-1. Open the extracted **`Photo-Ink`** folder.
+1. Open the extracted app folder.
 2. Double-click **Install Photo Ink.bat** and wait for setup to finish. It installs Python and the required packages, then opens the studio.
-3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in `Photo-Ink`.
+3. Next time, double-click the **Photo Ink** desktop shortcut or **Open Photo Ink.bat** in the app folder.
 
 Keep the console window open while using the studio. Press **Ctrl+C** there to stop it. Internet access is needed for setup and for loading the photo tools. See [Windows help](WINDOWS.md) if anything goes wrong.
 
 ### macOS or Linux: install and open
 
-1. Have **Python 3.12** installed, then put the extracted `Photo-Ink` folder in **Documents** as described above.
+1. Have **Python 3.12** installed, then put the extracted app folder in **Documents** as described above.
 2. Open **Terminal** and run these commands, one line at a time:
 
 ```sh
-cd ~/Documents/Photo-Ink
+cd ~/Documents/pen-plotter-app-main
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-axidraw.txt
 python studio_server.py --open
 ```
 
-If you saved the folder elsewhere, change the first line to its actual path. If `python3.12` is not found, install Python 3.12 before continuing. Setup needs internet access and includes the AxiDraw driver.
+The commands use the GitHub ZIP folder. If you cloned with Git or used the Windows package, use `~/Documents/pen-plotter-app` instead. If you saved it elsewhere, use its actual path. If `python3.12` is not found, install Python 3.12 before continuing. Setup needs internet access and includes the AxiDraw driver.
 
 The studio opens at <http://127.0.0.1:8766/>. Keep Terminal open; press **Ctrl+C** there to stop it. To open the studio another day, run:
 
 ```sh
-cd ~/Documents/Photo-Ink
+cd ~/Documents/pen-plotter-app-main
 source .venv/bin/activate
 python studio_server.py --open
 ```
 
-Choose the folder name and location before setup. If you move or rename an installed macOS/Linux copy, stop the studio, delete only `.venv` inside the app folder, and repeat the setup commands at the new location.
+Keep the app folder in the same location after setup. If you move or rename an installed macOS/Linux copy, stop the studio, delete only `.venv` inside the app folder, and repeat the setup commands at the new location.
 
 ## What you can make
 
@@ -77,10 +77,10 @@ The website processes images in your browser. Photo drawing downloads its Python
 
 ## Run the notebook (optional)
 
-Complete the local studio setup above first. Then open a terminal in **`Photo-Ink`** and activate its Python environment:
+Complete the local studio setup above first. Then open a terminal in the app folder and activate its Python environment:
 
-- **Windows:** open `Photo-Ink` in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
-- **macOS/Linux:** open Terminal, run `cd ~/Documents/Photo-Ink`, then `source .venv/bin/activate`. Adjust the path if you kept the folder elsewhere.
+- **Windows:** open the app folder in File Explorer, type `cmd` in the address bar, and press Enter. Run `.venv-windows\Scripts\activate.bat`.
+- **macOS/Linux:** open Terminal, run `cd ~/Documents/pen-plotter-app-main`, then `source .venv/bin/activate`. Adjust the path if you kept the folder elsewhere.
 
 In that same terminal, run:
 
@@ -89,7 +89,7 @@ python -m pip install jupyterlab
 jupyter lab photo-plotters.ipynb
 ```
 
-You can also open `Photo-Ink/photo-plotters.ipynb` in VS Code and select the environment created during setup.
+You can also open `photo-plotters.ipynb` from the app folder in VS Code and select the environment created during setup.
 
 Run the first two code cells to open the workbench. Choose your own photo using the path field or upload button, then choose a method and adjust its controls. Exports go into timestamped folders under `output/`.
 
@@ -108,7 +108,7 @@ For relaxed Voronoi dots, use `pp.voronoi_stipple(photo, n_points=2500, iteratio
 
 ## Use your AxiDraw A4/A3
 
-The local studio setup above includes the official driver. On Windows, double-click **Open Photo Ink.bat** in `Photo-Ink`. On macOS/Linux, use the three reopening commands above.
+The local studio setup above includes the official driver. On Windows, double-click **Open Photo Ink.bat** in the app folder. On macOS/Linux, use the three reopening commands above.
 
 In **Plot & export**, choose your model and USB device. Use **Estimate**, then **Send to AxiDraw** and **Pen loaded — start pass**. The built-in 20 mm machine test works without a photo. Paper guides can also be sent directly. Estimation does not move hardware; Start, Resume, Return home, and pen controls do. The command-line helper remains available for exported SVGs. Read the [AxiDraw guide](docs/PLOTTER_WORKFLOW.md) for pen calibration, selecting a USB port, multi-color passes, and saved resume state. Job artwork stays under `~/.photo-ink/`.
 
@@ -124,7 +124,7 @@ Under **Offset selected lines**, enter signed **X / Y offsets in mm** (up to ±5
 
 ## Run or host the website
 
-After setup, open a terminal in **`Photo-Ink`**, activate the same Python environment as above, and run:
+After setup, open a terminal in the app folder, activate the same Python environment as above, and run:
 
 ```sh
 python -m http.server 8765 --directory web/dist

@@ -1,28 +1,28 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AxiDraw guide · Photo / Ink</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./guide.css"></head><body class="guide-body"><header class="topbar"><a class="brand" href="./">✳ Photo / Ink</a><nav><a href="./">Back to studio</a><a href="https://axidraw.com/doc/py_api/">Official AxiDraw API</a></nav></header><main class="guide-content"><h1>From the studio to an AxiDraw A4/A3</h1>
 <p>The studio runs in two ways. The public GitHub Pages edition creates drawings and downloads SVGs. Run <code>studio_server.py</code> on your computer to use the same interface with <strong>Send to AxiDraw</strong>, pen controls, estimation, pause/resume, and prompts between colors. The local server calls the official AxiDraw Python API through <code>axidraw_job.py</code>; your browser does not implement a USB driver.</p>
 <h2 id="install-local-plotting-support">Install local plotting support</h2>
-<p>Use <strong><code>Photo-Ink</code></strong> as the app folder name. Choose its name and location before installing.</p>
+<p>Keep the folder name supplied by your download. No renaming is needed.</p>
 <ol>
-<li>Get <code>Photo-Ink-Windows.zip</code>, or open <a href="https://github.com/albiangela/pen-plotter-app">the GitHub repository</a> and choose <strong>Code → Download ZIP</strong>.</li>
-<li>Extract the ZIP. The Windows package already contains <code>Photo-Ink</code>. For a GitHub download, rename <code>pen-plotter-app-main</code> to <strong><code>Photo-Ink</code></strong>.</li>
-<li>Put <code>Photo-Ink</code> in <strong>Documents</strong>. Open it and check that <code>Install Photo Ink.bat</code>, <code>studio_server.py</code>, and <code>requirements.txt</code> are directly inside. Do not run setup from inside the ZIP.</li>
+<li>Open <a href="https://github.com/albiangela/pen-plotter-app">the GitHub repository</a> and choose <strong>Code → Download ZIP</strong>, or use the supplied <code>pen-plotter-app-windows.zip</code> package.</li>
+<li>Extract the ZIP. The GitHub download contains <strong><code>pen-plotter-app-main</code></strong>; the Windows package contains <strong><code>pen-plotter-app</code></strong>.</li>
+<li>Put the extracted app folder in <strong>Documents</strong>. Open it and check that <code>Install Photo Ink.bat</code>, <code>studio_server.py</code>, and <code>requirements.txt</code> are directly inside. Do not run setup from inside the ZIP.</li>
 </ol>
 <h3>Windows</h3>
 <p>For <strong>64-bit Intel/AMD Windows 10 or 11</strong>:</p>
 <ol>
-<li>In <code>Photo-Ink</code>, double-click <strong>Install Photo Ink.bat</strong>.</li>
+<li>In the app folder, double-click <strong>Install Photo Ink.bat</strong>.</li>
 <li>Keep the setup window open and wait. It installs Python and the required packages, including the AxiDraw driver, then opens the studio.</li>
-<li>Next time, double-click the <strong>Photo Ink</strong> desktop shortcut or <strong>Open Photo Ink.bat</strong> in <code>Photo-Ink</code>.</li>
+<li>Next time, double-click the <strong>Photo Ink</strong> desktop shortcut or <strong>Open Photo Ink.bat</strong> in the app folder.</li>
 </ol>
 <h3>macOS or Linux</h3>
 <p>With <strong>Python 3.12</strong> installed, open Terminal and run these lines one at a time:</p>
-<pre><code class="language-sh">cd ~/Documents/Photo-Ink
+<pre><code class="language-sh">cd ~/Documents/pen-plotter-app-main
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-axidraw.txt
 python studio_server.py --open
 </code></pre>
-<p>If the folder is elsewhere, change the first line to its actual path. If <code>python3.12</code> is not found, install Python 3.12 before continuing.</p>
+<p>The commands use the GitHub ZIP folder. For a Git clone or Windows package, use <code>~/Documents/pen-plotter-app</code> instead. If the folder is elsewhere, use its actual path. If <code>python3.12</code> is not found, install Python 3.12 before continuing.</p>
 <h3>Once the studio opens</h3>
 <p>The address is <a href="http://127.0.0.1:8766/">http://127.0.0.1:8766/</a>. Keep the console or Terminal window open while using it; press <strong>Ctrl+C</strong> there to stop it. On Windows, answer <strong>Y</strong> if asked to terminate the batch job. Internet access is needed for setup and for loading the photo tools. Installation does not move the plotter.</p>
 <p>If you move or rename an installed copy, stop the studio and delete only its Python environment folder (<code>.venv-windows</code> on Windows or <code>.venv</code> on macOS/Linux), then repeat setup at the new location. Saved jobs remain in your home folder under <code>.photo-ink</code>.</p>
@@ -67,12 +67,12 @@ python studio_server.py --open
 <p>PlotterForge's driver sends GRBL G-code. Your AxiDraw uses a different controller protocol. Its homing, pen-Z commands, and reset bytes should not be transplanted into an AxiDraw driver. Use the <a href="https://axidraw.com/doc/py_api/">official AxiDraw Python API</a> for SVG plotting, calibrated pen controls, preview, and resume.</p>
 <p>One detail to watch when studying any controller: a command being accepted is not always proof that the carriage has finished moving. GRBL has a motion planner queue; its <a href="https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface">interface documentation</a> distinguishes responses and status reports. A durable resume checkpoint must represent confirmed physical progress. Our AxiDraw helper uses the driver's returned SVG instead of inventing a path counter.</p>
 <h2>Plot directly from the program</h2>
-<p>On Windows, double-click <strong>Open Photo Ink.bat</strong> in <code>Photo-Ink</code>. On macOS/Linux, open Terminal and run:</p>
-<pre><code class="language-sh">cd ~/Documents/Photo-Ink
+<p>On Windows, double-click <strong>Open Photo Ink.bat</strong> in the app folder. On macOS/Linux, open Terminal and run:</p>
+<pre><code class="language-sh">cd ~/Documents/pen-plotter-app-main
 source .venv/bin/activate
 python studio_server.py --open
 </code></pre>
-<p>Change the path if you kept <code>Photo-Ink</code> elsewhere. This opens <a href="http://127.0.0.1:8766/">http://127.0.0.1:8766/</a>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.</p>
+<p>Use the actual app folder path if its name or location differs. This opens <a href="http://127.0.0.1:8766/">http://127.0.0.1:8766/</a>. Keep the launcher running. The public Pages edition links to this local studio; it does not remotely operate your machine.</p>
 <ol>
 <li>Connect the AxiDraw by USB and power, put the carriage at its starting corner, and secure the sheet. Open <strong>Plot &amp; export</strong> and select A4 or A3. USB detection only lists devices; it does not move them. If several are connected, select the intended port.</li>
 <li>Use the visible <strong>Control the pen</strong> section. Click <strong>Raise pen ↑</strong> or <strong>Lower pen ↓</strong> to move only the pen holder. The <strong>Raised position (%)</strong> and <strong>Lowered position (%)</strong> fields set the targets; changing a field alone does not move it. Click its button to apply the new value. Adjust the pen mounting to check clearance and light contact. Drawing and travel speed are under <strong>Drawing speed &amp; setup</strong>.</li>
@@ -120,12 +120,12 @@ python studio_server.py --open
 <p>In the local studio, open <strong>Plot &amp; export → Distance calibration</strong>. The default <strong>Motor distance</strong> is <strong>100%</strong>. If the 100 mm ruler measures 80 mm, set <strong>125%</strong> (<code>100 ÷ 80 × 100</code>) and click <strong>Save for this USB device</strong>. For a later adjustment, use <code>new percentage = current percentage × intended length ÷ measured length</code>. Calibration applies equally to both axes and is saved locally for the selected USB port; reconnecting at a different port may require selecting the calibration again. Saving does not open USB or move the machine.</p>
 <p>Start a new <strong>Machine test · 20 mm square</strong> and measure both sides before plotting a full guide. A uniform correction is appropriate when both axes have the same proportional error; unequal or inconsistent errors need further diagnosis. The SVG dimensions and paper limits stay unchanged: the local driver adjusts motor steps per millimetre, with speed and acceleration limits reduced when necessary. Queued and paused jobs retain their original calibration for every pen pass and resume. Finish or clear an old job before sending a newly calibrated one. Command-line jobs use an explicit <code>--distance-scale 1.25</code> for the same 125% correction; the browser's saved USB profile is not automatically applied to CLI jobs.</p>
 <h2>Use command-line plotting (optional)</h2>
-<p>The local studio buttons are enough for normal plotting. To use the commands below, first open a terminal in <strong><code>Photo-Ink</code></strong> and activate the environment created during setup:</p>
+<p>The local studio buttons are enough for normal plotting. To use the commands below, first open a terminal in the app folder and activate the environment created during setup:</p>
 <ul>
-<li><strong>Windows:</strong> open <code>Photo-Ink</code> in File Explorer, type <code>cmd</code> in the address bar, and press Enter. Run <code>.venv-windows\Scripts\activate.bat</code>.</li>
-<li><strong>macOS/Linux:</strong> open Terminal, run <code>cd ~/Documents/Photo-Ink</code>, then <code>source .venv/bin/activate</code>. Adjust the path if needed.</li>
+<li><strong>Windows:</strong> open the app folder in File Explorer, type <code>cmd</code> in the address bar, and press Enter. Run <code>.venv-windows\Scripts\activate.bat</code>.</li>
+<li><strong>macOS/Linux:</strong> open Terminal, run <code>cd ~/Documents/pen-plotter-app-main</code>, then <code>source .venv/bin/activate</code>. Adjust the path if needed.</li>
 </ul>
-<p>Put your exported SVG in <code>Photo-Ink</code> or use its full path in the commands.</p>
+<p>Put your exported SVG in the app folder or use its full path in the commands.</p>
 <p><strong>Machine model and USB port are separate choices.</strong> <code>--model A4</code> chooses driver model 1; <code>--model A3</code> chooses model 2. If both machines are connected, choose the correct serial device using <code>--port /path/to/device</code> instead of relying on automatic device selection. List ports without moving anything using <code>python -m serial.tools.list_ports</code>.</p>
 <h2>Estimate first</h2>
 <pre><code class="language-sh">python axidraw_job.py estimate drawing.svg --model A4
