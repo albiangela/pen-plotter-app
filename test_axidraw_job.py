@@ -119,6 +119,21 @@ class AxiDrawJobTests(unittest.TestCase):
         self.assertEqual(self.drivers, [])
         self.assertEqual(self.jobs.start(SVG, app.Machine())['status'], 'completed')
 
+    def test_resume_preserves_unicode_svg_on_non_utf8_systems(self):
+        self.code = 102
+        self.output = PAUSED.replace('</svg>', '<title>Café — 猫</title></svg>')
+        job = self.jobs.start(SVG, app.Machine())
+        saved = self.output
+        original_read = Path.read_text
+
+        def windows_read(path, encoding=None, errors=None):
+            return original_read(path, encoding=encoding or 'cp1252', errors=errors)
+
+        self.code = 0
+        with patch.object(Path, 'read_text', windows_read):
+            self.jobs.continue_job(job['id'])
+        self.assertEqual(self.drivers[-1].svg, saved)
+
     def test_page_and_settings_checks_run_before_driver_creation(self):
         invalid = [SVG.replace('297mm', '420mm').replace('210mm', '297mm'),
                    SVG.replace('297mm', '297px'), '<!DOCTYPE svg>'+SVG,

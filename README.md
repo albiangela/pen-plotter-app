@@ -17,6 +17,10 @@ The studio has a dark workspace, a large paper preview, and **Photo → Draw →
 
 The website processes images in your browser. Photo drawing downloads its Python runtime on the first visit; a connection to the runtime CDN is needed to initialize it. Text writing and paper guides work without that runtime or a photo. The notebook runs locally on your computer. No images or example artwork are bundled in this repository.
 
+## Install the local studio on Windows
+
+On 64-bit Intel/AMD Windows 10 or 11, extract the Windows ZIP (or keep this repository in a permanent folder) and double-click **Install Photo Ink.bat**. Setup installs Python 3.12 if needed, installs the dependencies in `.venv-windows`, creates desktop/Start menu shortcuts, and opens the studio. After setup, double-click **Photo Ink** or **Open Photo Ink.bat**. Keep the console window open while using the app. Internet access is required for installation and the photo runtime. See [Windows installation and troubleshooting](WINDOWS.md).
+
 ## Run the notebook
 
 Use Python 3.10 or later. From the repository directory:

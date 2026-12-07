@@ -125,8 +125,10 @@ def estimate(svg, machine, factory=official_driver):
 def device_lock(directory):
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / 'device.lock').open('a+b') as handle:
-        handle.seek(0)
-        if not handle.read(1):
+        # Windows locks also block reads from another handle. Inspect the size
+        # without reading the locked byte, so contention reaches our lock error.
+        handle.seek(0, 2)
+        if handle.tell() == 0:
             handle.write(b'0'); handle.flush()
         handle.seek(0)
         try:
@@ -168,7 +170,7 @@ class Jobs:
         return self.directory / 'jobs' / job_id
 
     def status(self, job_id):
-        return json.loads((self.folder(job_id) / 'job.json').read_text())
+        return json.loads((self.folder(job_id) / 'job.json').read_text(encoding='utf-8'))
 
     def save(self, job):
         atomic_text(self.folder(job['id']) / 'job.json', json.dumps(job, indent=2) + '\n')
@@ -189,7 +191,7 @@ class Jobs:
             job = self.status(job_id)
             if job['status'] not in ('paused', 'homed'):
                 raise RuntimeError('Only a confirmed paused job can resume or return home. Inspect interrupted jobs first.')
-            svg = (self.folder(job_id) / 'resume.svg').read_text()
+            svg = (self.folder(job_id) / 'resume.svg').read_text(encoding='utf-8')
             return self._run(job, svg, 'res_home' if home else 'res_plot')
 
     def _run(self, job, svg, mode):

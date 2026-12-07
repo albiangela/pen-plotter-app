@@ -16,7 +16,7 @@ class PlotTiming:
         self.started = None
         self.active_index = None
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding='utf-8'))
             count = len(data['elapsed'])
             if (not isinstance(data['queue_id'], str) or not 1 <= count <= 4 or
                     len(data['estimates']) != count or

@@ -89,11 +89,11 @@ class Studio:
         self.state_file = self.directory / 'studio-current.json'
         self.project_file = self.directory / 'studio-project.json'
         self.calibration_file = self.directory / 'distance-calibration.json'
-        self.distance_scales = json.loads(self.calibration_file.read_text()) if self.calibration_file.exists() else {}
+        self.distance_scales = json.loads(self.calibration_file.read_text(encoding='utf-8')) if self.calibration_file.exists() else {}
         for scale in self.distance_scales.values():
             Machine(distance_scale=scale).validate()
         if self.state_file.exists():
-            self.current = json.loads(self.state_file.read_text())
+            self.current = json.loads(self.state_file.read_text(encoding='utf-8'))
             if self.current and self.current['status'] == 'running':
                 item = self.current['passes'][self.current['index']]
                 try:
@@ -139,7 +139,7 @@ class Studio:
         """Return the frozen source geometry without opening a device or altering the job."""
         with self.lock:
             if project and self.project_file.exists():
-                return json.loads(self.project_file.read_text())
+                return json.loads(self.project_file.read_text(encoding='utf-8'))
             if not self.current or self.current['id'] != queue_id:
                 raise RuntimeError('This job is no longer current. Refresh and load it again.')
             return json.loads(json.dumps(dict(id=self.current['id'], title=self.current['title'],

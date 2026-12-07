@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-windows/
+/dist/
 venv/
 .ipynb_checkpoints/
 .pytest_cache/
