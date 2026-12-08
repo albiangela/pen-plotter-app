@@ -1,4 +1,100 @@
 {
+  "bitmap": {
+    "name": "Trace bitmap \u00b7 Brightness cutoff",
+    "help": "Inkscape-style Brightness cutoff with Potrace. Traces filled black shapes at original resolution, retaining B\u00e9zier curves and holes. Raise the cutoff to include lighter pixels. Speckles 0 keeps tiny marks. A physical pen follows shape boundaries; filled areas are not automatically hatched.",
+    "params": {
+      "cutoff": [
+        "Brightness cutoff",
+        0.45,
+        0.0,
+        1.0,
+        0.01
+      ],
+      "speckles": [
+        "Speckles px\u00b2",
+        2,
+        0,
+        100
+      ],
+      "corners": [
+        "Smooth corners",
+        1.0,
+        0.0,
+        1.3333,
+        0.01
+      ],
+      "optimize": [
+        "Optimize tolerance",
+        0.2,
+        0.0,
+        1.0,
+        0.01
+      ]
+    },
+    "presets": {
+      "Minimal": {
+        "speckles": 10,
+        "optimize": 0.5
+      },
+      "Detailed": {
+        "speckles": 0,
+        "optimize": 0.1
+      }
+    }
+  },
+  "trace": {
+    "name": "Centerline trace",
+    "help": "Keep original black lines uses the source resolution, keeps small marks and gaps, and turns smoothing, simplification and photo adjustments off. Centerline follows each ink stroke; Pen width sets its printed thickness. Ink cutoff selects which pixels count as ink. Turn preservation off only when you want cleanup or styling. Outline traces ink boundaries instead of centers. For Inkscape Brightness cutoff, choose Trace bitmap.",
+    "params": {
+      "threshold": [
+        "Ink cutoff",
+        0.5,
+        0.05,
+        0.95,
+        0.05
+      ],
+      "despeckle": [
+        "Remove specks px\u00b2",
+        6,
+        0,
+        100
+      ],
+      "gap_close": [
+        "Close gaps px",
+        0,
+        0,
+        3
+      ],
+      "smooth": [
+        "Smooth lines px",
+        1.0,
+        0.0,
+        3.0,
+        0.1
+      ],
+      "simplify": [
+        "Simplify px",
+        0.6,
+        0.0,
+        3.0,
+        0.1
+      ]
+    },
+    "presets": {
+      "Minimal": {
+        "threshold": 0.6,
+        "despeckle": 20,
+        "smooth": 1.5,
+        "simplify": 1.2
+      },
+      "Detailed": {
+        "threshold": 0.3,
+        "despeckle": 2,
+        "smooth": 0.5,
+        "simplify": 0.3
+      }
+    }
+  },
   "topo": {
     "name": "Topographic contours",
     "help": "Brightness becomes a height map. More levels add lines; more blur simplifies shapes.",
@@ -291,20 +387,20 @@
   },
   "points": {
     "name": "Single point art \u00b7 stippling",
-    "help": "Separate round dots form the image. Stronger tones receive more dots, all the same size. Automatic chooses light or dark subject tones from the photo border. Lower spacing adds detail; change the seed for another repeatable arrangement.",
+    "help": "Separate round dots form the image. Raise Dot density above 1 to add more dots while keeping tonal differences, or reduce Dot spacing. Detailed gives stronger ink coverage. Dot size controls printed diameter independently; gamma below 1 adds dots in midtones. Automatic chooses light or dark tones from the photo border.",
     "params": {
       "spacing": [
         "Dot spacing px",
-        5,
-        2,
+        3,
+        1,
         24
       ],
       "density": [
         "Dot density",
-        1.0,
+        1.5,
         0.1,
-        1.0,
-        0.05
+        8.0,
+        0.1
       ],
       "jitter": [
         "Scatter",
@@ -343,12 +439,13 @@
     },
     "presets": {
       "Minimal": {
-        "spacing": 9,
-        "density": 0.7,
+        "spacing": 6,
+        "density": 1.0,
         "threshold": 0.1
       },
       "Detailed": {
-        "spacing": 3,
+        "spacing": 2,
+        "density": 2.0,
         "gamma": 0.8,
         "blur": 0.5,
         "threshold": 0.01
@@ -357,13 +454,13 @@
   },
   "voronoi": {
     "name": "Voronoi stippling",
-    "help": "Dots relax toward tone-weighted Voronoi cell centers for even spacing and detail. More relaxation steps refine the pattern; zero keeps the initial random placement. Dot count is capped by usable tone samples. Dot size and color layers work as in single point art.",
+    "help": "Raise Dot count for stronger ink coverage, up to 100,000 dots. Detailed starts at 40,000. Dots relax into even, tone-guided spacing; more steps refine placement without adding dots. Small images can use the full count. Dot size controls printed diameter independently; gamma below 1 adds weight to midtones.",
     "params": {
       "n_points": [
         "Dot count",
-        2500,
-        100,
         15000,
+        100,
+        100000,
         100
       ],
       "iterations": [
@@ -402,13 +499,74 @@
     },
     "presets": {
       "Minimal": {
-        "n_points": 1000,
+        "n_points": 3000,
         "iterations": 8,
         "threshold": 0.08
       },
       "Detailed": {
-        "n_points": 6000,
+        "n_points": 40000,
         "iterations": 25,
+        "blur": 0.5,
+        "threshold": 0.01
+      }
+    }
+  },
+  "mosaic": {
+    "name": "Mosaic",
+    "help": "Square tile outlines grow with the selected photo tones. Smaller spacing adds detail; Tile gap leaves white space between full-size tiles. Gamma below 1 enlarges midtones. Each tile stays in one ink when using color layers. The pen draws the outlines without filling them.",
+    "params": {
+      "spacing": [
+        "Tile spacing px",
+        16,
+        4,
+        80
+      ],
+      "gap": [
+        "Tile gap %",
+        15,
+        0,
+        80,
+        5
+      ],
+      "gamma": [
+        "Tone gamma",
+        1.0,
+        0.2,
+        3.0,
+        0.1
+      ],
+      "blur": [
+        "Tone blur",
+        1.0,
+        0.0,
+        10.0,
+        0.5
+      ],
+      "threshold": [
+        "Tone cutoff",
+        0.03,
+        0.0,
+        0.9,
+        0.01
+      ],
+      "min_size": [
+        "Min tile size px",
+        0.5,
+        0.0,
+        6.0,
+        0.1
+      ]
+    },
+    "presets": {
+      "Minimal": {
+        "spacing": 28,
+        "gap": 25,
+        "threshold": 0.1
+      },
+      "Detailed": {
+        "spacing": 8,
+        "gap": 10,
+        "gamma": 0.8,
         "blur": 0.5,
         "threshold": 0.01
       }

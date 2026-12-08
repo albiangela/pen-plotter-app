@@ -350,7 +350,7 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
       $('selection-first').value='1';$('selection-last').value=String(drawing.marks.length);
       $('selection-first').max=$('selection-last').max=String(drawing.marks.length);
       $('selection-source-name').textContent=`${source.title} · ${all ? `All ${source.passes.length} pen passes` : pass.name}`;
-      $('selection-alignment').textContent=source.machine ? `Original job alignment: ${source.machine.model}, ${Number(((source.machine.distance_scale ?? 1)*100).toFixed(2))}% distance calibration. Keep the sheet fixed and use the same home position.` : 'Page size stays unchanged; selected lines move by the offset you specify. Keep the same sheet position, home position, machine, and distance calibration as the first pass.';
+      $('selection-alignment').textContent=source.machine ? `Original job alignment: ${source.machine.model}, ${Number(((source.machine.distance_scale ?? 1)*100).toFixed(2))}% distance calibration, starting offset X ${source.machine.origin_x_mm??0} mm / Y ${source.machine.origin_y_mm??0} mm. Keep the sheet fixed and use this starting position.` : 'Page size stays unchanged; selected lines move by the offset you specify. Keep the same sheet position, home position, machine, and distance calibration as the first pass.';
     } catch(error) {report(error.message);}
     update();
   }

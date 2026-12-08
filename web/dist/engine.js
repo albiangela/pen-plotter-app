@@ -10,7 +10,10 @@ async function initialize() {
     python = await loadPyodide({indexURL: INDEX_URL});
     postMessage({type: 'loading', message: 'Downloading drawing tools. The first visit takes a little longer…'});
     await python.loadPackage(['numpy', 'scipy', 'pillow', 'matplotlib']);
-    for (const file of ['photoplot.py', 'browser_bridge.py']) {
+    const potrace = await import('./potrace.js');
+    await potrace.init();
+    python.registerJsModule('potrace_web', {trace:potrace.trace});
+    for (const file of ['photoplot.py', 'potrace_backend.py', 'browser_bridge.py']) {
       const response = await fetch('./' + file);
       if (!response.ok) throw new Error('Could not load the drawing engine. Please retry.');
       python.FS.writeFile('/home/pyodide/' + file, await response.text());

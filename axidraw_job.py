@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 
 @dataclass(frozen=True)
 class Machine:
+    """Driver settings; origin is an already-applied physical offset from machine home."""
     model: str = 'A4'
     port: str | None = None
     speed_pendown: int = 25
@@ -28,6 +29,8 @@ class Machine:
     pen_pos_up: int = 60
     pen_pos_down: int = 30
     distance_scale: float = 1.0
+    origin_x_mm: float = 0.0
+    origin_y_mm: float = 0.0
 
     def validate(self):
         if self.model not in ('A4', 'A3'):
@@ -45,6 +48,13 @@ class Machine:
         if (isinstance(self.distance_scale, bool) or not isinstance(self.distance_scale, (int, float)) or
                 not math.isfinite(self.distance_scale) or not .5 <= self.distance_scale <= 2):
             raise ValueError('Distance calibration must be from 50% to 200% (scale 0.5 to 2).')
+        for value, limit in zip((self.origin_x_mm, self.origin_y_mm), self.travel_mm):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value < limit:
+                raise ValueError('The starting offset must be finite, nonnegative, and inside the machine travel.')
+
+    @property
+    def travel_mm(self):
+        return (300, 218) if self.model == 'A4' else (430, 297)
 
 
 def validate_svg(svg, machine):
@@ -66,6 +76,11 @@ def validate_svg(svg, machine):
     if any(not math.isfinite(n) or n <= 0 or n > limit + 0.01
            for n, limit in zip(sorted(dimensions), limits)):
         raise ValueError(f'The SVG page exceeds the nominal {machine.model} area; export a smaller page.')
+    # Portrait documents are rotated by the driver; offsets are in machine axes.
+    footprint = sorted(dimensions, reverse=True)
+    if any(size + offset > limit + .01 for size, offset, limit in
+           zip(footprint, (machine.origin_x_mm, machine.origin_y_mm), machine.travel_mm)):
+        raise ValueError('The page plus starting offset exceeds the machine travel. Reduce the offset or choose a smaller paper size.')
     for node in root.iter():
         if node.tag.rsplit('}', 1)[-1] in ('image', 'script', 'foreignObject'):
             raise ValueError('Use vector paths and circles, without embedded images or scripts.')
@@ -87,17 +102,23 @@ def prepare_driver(svg, machine, factory, *, preview=False, mode='plot'):
     ad.plot_setup(svg)
     ad.options.model = {'A4': 1, 'A3': 2}[machine.model]
     for key, value in asdict(machine).items():
-        if key not in ('model', 'distance_scale') and value is not None:
+        if key not in ('model', 'distance_scale', 'origin_x_mm', 'origin_y_mm') and value is not None:
             setattr(ad.options, key, value)
-    if machine.distance_scale != 1:
+    if machine.distance_scale != 1 or machine.origin_x_mm or machine.origin_y_mm:
         # Driver defaults are a shared module: isolate each job's calibration.
         ad.params = SimpleNamespace(**vars(ad.params))
+    if machine.distance_scale != 1:
         ad.params.native_res_factor *= machine.distance_scale
         for key in ('max_step_dist_lr', 'max_step_dist_hr'):
             setattr(ad.params, key, getattr(ad.params, key) / machine.distance_scale)
         # More steps/mm must not increase the existing motor step-rate/acceleration limits.
         for key in ('speed_lim_xy_lr', 'speed_lim_xy_hr', 'accel_rate', 'accel_rate_pu'):
             setattr(ad.params, key, getattr(ad.params, key) / max(1, machine.distance_scale))
+    if machine.origin_x_mm or machine.origin_y_mm:
+        suffix = 'V3A3' if machine.model == 'A3' else 'default'
+        for axis, offset in (('x', machine.origin_x_mm), ('y', machine.origin_y_mm)):
+            key = f'{axis}_travel_{suffix}'
+            setattr(ad.params, key, getattr(ad.params, key) - offset / 25.4)
     ad.options.preview = preview
     ad.options.mode = mode
     ad.options.auto_rotate = True
@@ -250,6 +271,30 @@ class Jobs:
             if ad.errors.code:
                 raise RuntimeError(f'AxiDraw pen command failed (code {ad.errors.code}).')
 
+    def move_origin(self, machine, x_mm, y_mm):
+        """Move from a known origin to an absolute offset, with the pen raised.
+
+        Caller tracks the physical reference. Manual walks themselves have no limits;
+        validate both positions here and hold the device lock for the entire sequence.
+        """
+        machine.validate()
+        target = Machine(**{**asdict(machine), 'origin_x_mm': x_mm, 'origin_y_mm': y_mm})
+        target.validate()
+        deltas = (x_mm - machine.origin_x_mm, y_mm - machine.origin_y_mm)
+        if not any(deltas):
+            return
+        with device_lock(self.directory):
+            commands = [('raise_pen', 0), ('walk_mmx', deltas[0]), ('walk_mmy', deltas[1])]
+            for command, distance in commands:
+                if command != 'raise_pen' and not distance:
+                    continue
+                ad = prepare_driver(None, machine, self.factory, mode='manual')
+                ad.keyboard_pause = self.keyboard_pause
+                ad.options.manual_cmd, ad.options.dist = command, distance
+                ad.plot_run()
+                if ad.errors.code:
+                    raise RuntimeError(f'AxiDraw positioning stopped (code {ad.errors.code}). Restore the carriage to home and set zero again.')
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -276,7 +321,7 @@ def main():
         elif args.command == 'status':
             result = jobs.status(args.job_id)
         else:
-            machine = Machine(**{key: getattr(args, key) for key in Machine.__dataclass_fields__})
+            machine = Machine(**{key: getattr(args, key, field.default) for key, field in Machine.__dataclass_fields__.items()})
             if args.command in ('pen-up', 'pen-down'):
                 jobs.pen(machine, down=args.command == 'pen-down')
                 result = dict(status='pen command completed')

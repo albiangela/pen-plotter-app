@@ -32,6 +32,19 @@ def _slider(label, value, low, high, step=1):
 
 
 METHODS = {
+    "bitmap": ("Trace bitmap · Brightness cutoff", "Inkscape-style Brightness cutoff with Potrace. Traces filled black shapes at original resolution, retaining Bézier curves and holes. Raise the cutoff to include lighter pixels. Speckles 0 keeps tiny marks. A physical pen follows shape boundaries; filled areas are not automatically hatched.", {
+        "cutoff": ("Brightness cutoff", .45, 0., 1., .01),
+        "speckles": ("Speckles px²", 2, 0, 100),
+        "corners": ("Smooth corners", 1., 0., 1.3333, .01),
+        "optimize": ("Optimize tolerance", .2, 0., 1., .01),
+    }),
+    "trace": ("Centerline trace", "Keep original black lines uses the source resolution, keeps small marks and gaps, and turns smoothing, simplification and photo adjustments off. Centerline follows each ink stroke; Pen width sets its printed thickness. Ink cutoff selects which pixels count as ink. Turn preservation off only when you want cleanup or styling. Outline traces ink boundaries instead of centers. For Inkscape Brightness cutoff, choose Trace bitmap.", {
+        "threshold": ("Ink cutoff", 0.5, 0.05, 0.95, 0.05),
+        "despeckle": ("Remove specks px²", 6, 0, 100),
+        "gap_close": ("Close gaps px", 0, 0, 3),
+        "smooth": ("Smooth lines px", 1.0, 0.0, 3.0, 0.1),
+        "simplify": ("Simplify px", 0.6, 0.0, 3.0, 0.1),
+    }),
     "topo": ("Topographic contours", "Brightness becomes a height map. More levels add lines; more blur simplifies shapes.", {
         "n_levels": ("Contour levels", 18, 2, 60),
         "sigma": ("Blur", 3.0, 0.0, 20.0, 0.5),
@@ -72,22 +85,30 @@ METHODS = {
         "blur": ("Tone blur", 1.0, 0.0, 10.0, 0.5),
         "min_length": ("Minimum stroke", 3, 0, 30),
     }),
-    "points": ("Single point art · stippling", "Separate round dots form the image. Stronger tones receive more dots, all the same size. Automatic chooses light or dark subject tones from the photo border. Lower spacing adds detail; change the seed for another repeatable arrangement.", {
-        "spacing": ("Dot spacing px", 5, 2, 24),
-        "density": ("Dot density", 1.0, 0.1, 1.0, 0.05),
+    "points": ("Single point art · stippling", "Separate round dots form the image. Raise Dot density above 1 to add more dots while keeping tonal differences, or reduce Dot spacing. Detailed gives stronger ink coverage. Dot size controls printed diameter independently; gamma below 1 adds dots in midtones. Automatic chooses light or dark tones from the photo border.", {
+        "spacing": ("Dot spacing px", 3, 1, 24),
+        "density": ("Dot density", 1.5, 0.1, 8.0, 0.1),
         "jitter": ("Scatter", 0.9, 0.0, 1.0, 0.05),
         "gamma": ("Tone gamma", 1.0, 0.2, 3.0, 0.1),
         "blur": ("Tone blur", 1.0, 0.0, 10.0, 0.5),
         "threshold": ("Tone cutoff", 0.03, 0.0, 0.9, 0.01),
         "seed": ("Variation seed", 7, 0, 99),
     }),
-    "voronoi": ("Voronoi stippling", "Dots relax toward tone-weighted Voronoi cell centers for even spacing and detail. More relaxation steps refine the pattern; zero keeps the initial random placement. Dot count is capped by usable tone samples. Dot size and color layers work as in single point art.", {
-        "n_points": ("Dot count", 2500, 100, 15000, 100),
+    "voronoi": ("Voronoi stippling", "Raise Dot count for stronger ink coverage, up to 100,000 dots. Detailed starts at 40,000. Dots relax into even, tone-guided spacing; more steps refine placement without adding dots. Small images can use the full count. Dot size controls printed diameter independently; gamma below 1 adds weight to midtones.", {
+        "n_points": ("Dot count", 15000, 100, 100000, 100),
         "iterations": ("Relaxation steps", 15, 0, 50),
         "gamma": ("Tone gamma", 1.0, 0.2, 3.0, 0.1),
         "blur": ("Tone blur", 1.0, 0.0, 10.0, 0.5),
         "threshold": ("Tone cutoff", 0.03, 0.0, 0.9, 0.01),
         "seed": ("Variation seed", 7, 0, 99),
+    }),
+    "mosaic": ("Mosaic", "Square tile outlines grow with the selected photo tones. Smaller spacing adds detail; Tile gap leaves white space between full-size tiles. Gamma below 1 enlarges midtones. Each tile stays in one ink when using color layers. The pen draws the outlines without filling them.", {
+        "spacing": ("Tile spacing px", 16, 4, 80),
+        "gap": ("Tile gap %", 15, 0, 80, 5),
+        "gamma": ("Tone gamma", 1.0, 0.2, 3.0, 0.1),
+        "blur": ("Tone blur", 1.0, 0.0, 10.0, 0.5),
+        "threshold": ("Tone cutoff", 0.03, 0.0, 0.9, 0.01),
+        "min_size": ("Min tile size px", 0.5, 0.0, 6.0, 0.1),
     }),
     "circles": ("Circle halftone", "Small circle outlines grow with the selected picture property. Overlap enlarges radii by that percentage so neighbours can intersect. Gamma below 1 enlarges midtones; tiny circles are skipped.", {
         "spacing": ("Circle spacing px", 12, 4, 40),
@@ -113,6 +134,10 @@ METHODS = {
 }
 
 PRESETS = {
+    "bitmap": {"Minimal": {"speckles": 10, "optimize": .5},
+               "Detailed": {"speckles": 0, "optimize": .1}},
+    "trace": {"Minimal": {"threshold": 0.6, "despeckle": 20, "smooth": 1.5, "simplify": 1.2},
+              "Detailed": {"threshold": 0.3, "despeckle": 2, "smooth": 0.5, "simplify": 0.3}},
     "topo": {"Minimal": {"n_levels": 8, "sigma": 7.0}, "Detailed": {"n_levels": 36, "sigma": 1.5}},
     "channels": {"Minimal": {"subject_levels": 1, "min_span": 0.12, "smooth": 4.0, "across": 4.0},
                  "Detailed": {"subject_levels": 6, "min_span": 0.01, "smooth": 1.0, "across": 1.0}},
@@ -122,10 +147,12 @@ PRESETS = {
                   "Detailed": {"grid_size": 60, "relief": 0.40, "blur": 1.0}},
     "hatch": {"Minimal": {"spacing": 12, "layers": 1, "threshold": 0.30},
               "Detailed": {"spacing": 4, "layers": 4, "threshold": 0.12}},
-    "points": {"Minimal": {"spacing": 9, "density": 0.7, "threshold": 0.10},
-               "Detailed": {"spacing": 3, "gamma": 0.8, "blur": 0.5, "threshold": 0.01}},
-    "voronoi": {"Minimal": {"n_points": 1000, "iterations": 8, "threshold": 0.08},
-                "Detailed": {"n_points": 6000, "iterations": 25, "blur": 0.5, "threshold": 0.01}},
+    "points": {"Minimal": {"spacing": 6, "density": 1.0, "threshold": 0.10},
+               "Detailed": {"spacing": 2, "density": 2.0, "gamma": 0.8, "blur": 0.5, "threshold": 0.01}},
+    "voronoi": {"Minimal": {"n_points": 3000, "iterations": 8, "threshold": 0.08},
+                "Detailed": {"n_points": 40000, "iterations": 25, "blur": 0.5, "threshold": 0.01}},
+    "mosaic": {"Minimal": {"spacing": 28, "gap": 25, "threshold": 0.10},
+               "Detailed": {"spacing": 8, "gap": 10, "gamma": 0.8, "blur": 0.5, "threshold": 0.01}},
     "circles": {"Minimal": {"spacing": 20, "radius_scale": 0.35, "threshold": 0.12},
                 "Detailed": {"spacing": 7, "gamma": 0.7, "blur": 0.5, "threshold": 0.01}},
     "scribble": {"Minimal": {"spacing": 16, "radius": 3.0, "density": 1.0, "threshold": 0.12},
@@ -157,7 +184,9 @@ def drawing_png(drawing, *, paper="A4", margin=15, orientation="auto", stroke_mm
     if background is not None and opacity > 0:
         ax.imshow(background, extent=(ox, ox + drawing.width * scale,
                                      oy + drawing.height * scale, oy), alpha=opacity)
-    strokes = [(p, color) for p, color in zip(drawing.paths, drawing.colors) if len(p) > 1]
+    if isinstance(drawing, pp.BitmapDrawing):
+        drawing.paint(ax, scale, (ox, oy), stroke_mm * 72 / 25.4 * zoom)
+    strokes = [] if isinstance(drawing, pp.BitmapDrawing) else [(p, color) for p, color in zip(drawing.paths, drawing.colors) if len(p) > 1]
     paths = [p * scale + [ox, oy] for p, _ in strokes]
     ax.add_collection(LineCollection(paths, colors=[color for _, color in strokes] or "black", linewidths=stroke_mm * 72 / 25.4 * zoom,
                                     capstyle="round", joinstyle="round"))
@@ -195,6 +224,7 @@ class PhotoExplorer:
         self._busy = False
         self._view_suspended = False
         self._render_settings = None
+        self._trace_saved = {}
 
         self.path = w.Text(value=str(source or ""), placeholder="/path/to/photo.jpg",
                            layout=w.Layout(flex="1", min_width="240px"))
@@ -209,12 +239,28 @@ class PhotoExplorer:
         self.params = {key: {name: _slider(*spec) for name, spec in data[2].items()}
                        for key, data in METHODS.items()}
         self.parameter_box = w.VBox()
+        self.trace_preserve = w.Checkbox(value=True, description="Keep original black lines",
+                                         layout=w.Layout(width="100%"))
+        self.trace_mode = w.Dropdown(options=[("Centerline · pen strokes", "centerline"),
+                                             ("Outline · ink shapes", "outline")],
+                                    value="centerline", description="Trace mode", layout=w.Layout(width="100%"))
+        self.trace_polarity = w.Dropdown(options=[("Automatic", "auto"), ("Dark ink on light paper", "dark"),
+                                                 ("Light ink on dark paper", "bright")],
+                                        value="dark", description="Trace ink", layout=w.Layout(width="100%"))
+        self.bitmap_output = w.Dropdown(options=[('Filled ink · Inkscape result', 'filled'),
+                                                 ('Pen paths · boundaries', 'paths')],
+                                        value='filled', description='Trace output', layout=w.Layout(width='100%'))
+        self.bitmap_optimize = w.Checkbox(value=True, description='Optimize curves')
+        self.bitmap_invert = w.Checkbox(value=False, description='Invert bitmap')
+        self.bitmap_options = w.VBox([self.bitmap_output, self.bitmap_optimize, self.bitmap_invert])
         self.circle_property = w.Dropdown(options=[("Darkness", "darkness"), ("Brightness", "brightness"),
                                                    ("Edge strength", "edges"), ("Colour saturation", "saturation")],
                                           value="darkness", description="Size from", layout=w.Layout(width="100%"))
         self.circle_grid = w.Dropdown(options=[("Staggered", "staggered"), ("Square", "square")],
                                       value="staggered", description="Grid", layout=w.Layout(width="100%"))
         self.circle_options = w.VBox([self.circle_property, self.circle_grid])
+        self.mosaic_property = w.Dropdown(options=self.circle_property.options,
+                                          value="darkness", description="Size from", layout=w.Layout(width="100%"))
         self.terrain_style = w.Dropdown(options=[("Landscape", "landscape"), ("City skyline", "city")],
                                         value="landscape", description="3D style", layout=w.Layout(width="100%"))
         self.terrain_property = w.Dropdown(options=[("Brightness", "brightness"), ("Darkness", "darkness"),
@@ -317,7 +363,7 @@ class PhotoExplorer:
         accordion.set_title(0, "Photo & working resolution")
         accordion.set_title(1, "Paper & preview")
         sidebar = w.VBox([self.method, self.preset, self.method_help, self.tracing_box,
-                          self.circle_options, self.terrain_options, self.point_options, self.parameter_box, self.relief_invert, accordion],
+                          self.trace_preserve, self.trace_mode, self.trace_polarity, self.bitmap_options, self.circle_options, self.mosaic_property, self.terrain_options, self.point_options, self.parameter_box, self.relief_invert, accordion],
                          layout=w.Layout(width="340px", min_width="300px", padding="12px", border="1px solid #ddd"))
         self.widget = w.VBox([
             w.HTML("<h2 style='margin-bottom:4px'>Photo → pen & ink</h2><p>Explore a method, tune its sliders, and pin a version to compare.</p>"),
@@ -343,8 +389,9 @@ class PhotoExplorer:
                 control.observe(self._parameter_changed, names="value")
         for control in (self.resolution, self.downsample, self.brightness, self.contrast,
                         self.invert_image, self.feature, self.subject_layout, self.direction, self.relief_invert,
-                        self.circle_property, self.circle_grid, self.terrain_style, self.terrain_property, self.terrain_hidden, self.terrain_base,
-                        self.point_property):
+                        self.circle_property, self.circle_grid, self.mosaic_property, self.terrain_style, self.terrain_property, self.terrain_hidden, self.terrain_base,
+                        self.point_property, self.trace_polarity, self.trace_mode, self.trace_preserve,
+                        self.bitmap_output, self.bitmap_optimize, self.bitmap_invert):
             control.observe(self._changed, names="value")
         for control in (self.paper, self.orientation, self.margin, self.stroke, self.overlay, self.point_size):
             control.observe(self._preview_changed, names="value")
@@ -370,18 +417,21 @@ class PhotoExplorer:
         """Load a path or a PIL image, retaining the current photo if loading fails."""
         try:
             if isinstance(source, Image.Image):
-                image = ImageOps.exif_transpose(source).convert("RGB")
+                trace_image = ImageOps.exif_transpose(source).copy()
+                image = pp._paper_rgb(source)
                 source_path = None
             else:
                 source_path = str(Path(source).expanduser().resolve())
                 with Image.open(source_path) as opened:
-                    image = ImageOps.exif_transpose(opened).convert("RGB")
+                    trace_image = ImageOps.exif_transpose(opened).copy()
+                    image = pp._paper_rgb(opened)
             if min(image.size) < 2:
                 raise ValueError("Please choose a photo at least 2 × 2 pixels.")
         except Exception as exc:
             self._message(f"Could not load photo: {exc}. The current photo is unchanged.", error=True)
             return False
         self.source, self.source_path = image, source_path
+        self.trace_source = trace_image
         self.photo = None
         self.fit_preview(repaint=False)
         self.source_name = Path(name or source_path or "photo").stem
@@ -403,14 +453,40 @@ class PhotoExplorer:
 
     def _update_controls(self):
         key = self.method.value
+        preserve = key == "bitmap" or (key == "trace" and self.trace_preserve.value)
+        suspended, self._suspend = self._suspend, True
+        if preserve and not any(option[1] == 0 for option in self.resolution.options):
+            self.resolution.options = (*self.resolution.options, ("Original image", 0))
+        controls = {self.resolution: 0, self.brightness: 1, self.contrast: 1, self.invert_image: False,
+                    self.color_mode: "single", self.ink_color: "#000000", self.trace_polarity: "dark",
+                    **{self.params["trace"][name]: 0 for name in ("despeckle", "gap_close", "smooth", "simplify")}}
+        for control, value in controls.items():
+            if preserve:
+                self._trace_saved.setdefault(control, control.value)
+                control.value = value
+            elif control in self._trace_saved:
+                control.value = self._trace_saved.pop(control)
+            control.disabled = preserve
+        if not preserve and any(option[1] == 0 for option in self.resolution.options):
+            self.resolution.options = tuple(option for option in self.resolution.options if option[1] != 0)
+        self._suspend = suspended
+        self.preset.disabled = preserve and key == "trace"
+        self.trace_preserve.layout.display = "" if key == "trace" else "none"
         self.method_help.value = f"<p>{METHODS[key][1]}</p>"
         self.parameter_box.children = tuple(self.params[key].values())
+        self.trace_polarity.layout.display = "" if key == "trace" else "none"
+        self.trace_mode.layout.display = "" if key == "trace" else "none"
+        self.bitmap_options.layout.display = "" if key == "bitmap" else "none"
+        self.stroke.disabled = key == 'bitmap' and self.bitmap_output.value == 'filled'
+        self.downsample.disabled = key in ("trace", "bitmap")
+        self.downsample.tooltip = "Tracing uses the full working resolution to preserve thin strokes." if key == "trace" else ""
         uses_features = key in ("channels", "ridges")
         self.tracing_box.layout.display = "" if uses_features else "none"
         self.relief_invert.layout.display = "" if key == "ridges" else "none"
         self.circle_options.layout.display = "" if key in ("circles", "scribble") else "none"
         self.circle_property.description = "Shade from" if key == "scribble" else "Size from"
         self.circle_grid.layout.display = "" if key == "circles" else "none"
+        self.mosaic_property.layout.display = "" if key == "mosaic" else "none"
         self.terrain_options.layout.display = "" if key == "terrain3d" else "none"
         self.point_options.layout.display = "" if key in ("points", "voronoi") else "none"
         self.stroke.layout.display = "none" if key in ("points", "voronoi") else ""
@@ -445,7 +521,7 @@ class PhotoExplorer:
         self._changed()
 
     def _preset_changed(self, change):
-        if self._suspend or change["new"] == "Custom":
+        if self._suspend or change["new"] == "Custom" or (self.method.value == "trace" and self.trace_preserve.value):
             return
         key = self.method.value
         values = {name: spec[1] for name, spec in METHODS[key][2].items()}
@@ -502,23 +578,28 @@ class PhotoExplorer:
 
     def settings(self):
         key = self.method.value
-        return {
+        return pp.original_trace_settings({
             "version": 2, "source": self.source_path, "source_name": self.source_name,
             "method": key, "working_size": self.resolution.value,
             "adjustments": {"brightness": self.brightness.value, "contrast": self.contrast.value,
                             "invert": self.invert_image.value},
             "tracing": {"feature": self.feature.value, "layout": self.subject_layout.value,
                         "direction": self.direction.value},
-            "parameters": {**{k: v.value for k, v in self.params[key].items()}, "downsample": self.downsample.value,
+            "parameters": {**{k: v.value for k, v in self.params[key].items()}, "downsample": 1 if key == "trace" else self.downsample.value,
+                           **({"polarity": self.trace_polarity.value, "mode": self.trace_mode.value,
+                               "preserve": self.trace_preserve.value} if key == "trace" else {}),
+                           **({'output': self.bitmap_output.value, 'optimize_curves': self.bitmap_optimize.value,
+                               'invert': self.bitmap_invert.value} if key == 'bitmap' else {}),
                            **({"invert": self.relief_invert.value} if key == "ridges" else {}),
                            **({"property": self.circle_property.value} if key in ("circles", "scribble") else {}),
+                           **({"property": self.mosaic_property.value} if key == "mosaic" else {}),
                            **({"grid": self.circle_grid.value} if key == "circles" else {}),
                            **({"property": self.point_property.value} if key in ("points", "voronoi") else {}),
                            **({"style": self.terrain_style.value, "property": self.terrain_property.value,
                                "hidden_lines": self.terrain_hidden.value, "show_base": self.terrain_base.value} if key == "terrain3d" else {})},
             "page": self.page_settings(),
             "colors": self.color_settings(),
-        }
+        })
 
     def color_settings(self):
         return dict(mode=self.color_mode.value, source=self.layer_source.value,
@@ -545,21 +626,24 @@ class PhotoExplorer:
             settings = self.settings()
             if self._base_drawing is None:
                 image = self.source.copy()
-                image.thumbnail((self.resolution.value, self.resolution.value), Image.Resampling.LANCZOS)
-                image = ImageEnhance.Brightness(image).enhance(self.brightness.value)
-                image = ImageEnhance.Contrast(image).enhance(self.contrast.value)
-                if self.invert_image.value:
+                if settings["working_size"] != "original":
+                    image.thumbnail((settings["working_size"], settings["working_size"]), Image.Resampling.LANCZOS)
+                image = ImageEnhance.Brightness(image).enhance(settings["adjustments"]["brightness"])
+                image = ImageEnhance.Contrast(image).enhance(settings["adjustments"]["contrast"])
+                if settings["adjustments"]["invert"]:
                     image = ImageOps.invert(image)
                 self.photo = pp.Photo(image, name=self.source_name, verbose=False, **settings["tracing"])
+                if self.method.value == 'bitmap':
+                    self.photo.trace_image = self.trace_source
                 # Keep the adjustments; Photo's automatic contrast would undo them.
                 self.photo.bw = image.convert("L")
                 params = settings["parameters"]
                 key = self.method.value
                 if key in ("topo", "channels"):
                     params = {**params, "optimize": False}
-                function = {"topo": pp.topo_contours, "channels": pp.channel_lines,
+                function = {"bitmap": pp.trace_bitmap, "trace": pp.trace_lines, "topo": pp.topo_contours, "channels": pp.channel_lines,
                             "ridges": pp.ridgelines, "hatch": pp.crosshatch,
-                            "circles": pp.circle_halftone, "scribble": pp.circle_scribble,
+                            "circles": pp.circle_halftone, "scribble": pp.circle_scribble, "mosaic": pp.mosaic,
                             "terrain3d": pp.terrain_3d, "points": pp.point_art,
                             "voronoi": pp.voronoi_stipple}[key]
                 self._base_drawing = function(self.photo, **params)

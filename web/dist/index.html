@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Photo / Ink: a private drawing and writing studio. Nine image styles, simple and cursive text, layered SVG, and AxiDraw A4/A3 plotting.">
+  <meta name="description" content="Photo / Ink: a private drawing and writing studio. Ten image styles, including pen drawing tracing, simple and cursive text, layered SVG, and AxiDraw A4/A3 plotting.">
   <meta name="theme-color" content="#202126"><title>Photo / Ink — Plotter studio</title>
   <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
 </head>
@@ -19,7 +19,7 @@
       <div class="preview-toolbar"><div class="view-tabs" role="group" aria-label="Preview image"><button id="drawing-tab" class="selected" aria-pressed="true">Drawing</button><button id="photo-tab" aria-pressed="false">Original</button></div><span class="page-dimensions" id="page-dimensions">A4 · 297 × 210 mm</span><div class="preview-actions"><button id="pin" disabled title="Pin drawing for comparison">Compare</button><label><span class="visually-hidden">Preview zoom</span><select id="zoom"><option value="1">Fit · 100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option></select></label><button id="fit">Fit</button></div></div>
       <div class="preview-stage" id="preview-stage"><div class="page-wrap" id="page-wrap"><div class="paper" id="paper-preview"><p class="empty-preview" id="empty-preview">Choose a photo to begin.</p><img id="drawing-image" alt="Your drawing" hidden><img id="photo-image" alt="Your original photo" hidden></div></div></div>
       <div class="canvas-caption"><span id="canvas-label">YOUR DRAWING</span><span id="canvas-badge">Choose a photo</span></div>
-      <div class="drawing-info"><span id="drawing-stats">Nine drawing styles. One sheet of paper.</span><div id="layer-legend" class="layer-legend"></div></div>
+      <div class="drawing-info"><span id="drawing-stats">Ten drawing styles. One sheet of paper.</span><div id="layer-legend" class="layer-legend"></div></div>
       <div id="drawing-timer" class="drawing-timer" hidden><span id="drawing-timer-title"></span><div class="timer-values" role="timer" aria-live="off" aria-label="Drawing time"><div><span>Elapsed</span><strong id="drawing-elapsed">—</strong></div><div><span>Est. remaining</span><strong id="drawing-remaining">—</strong></div></div></div>
       <section class="comparison" id="comparison" hidden><div class="section-heading"><h2>Pinned comparison</h2><button id="clear-pin">Close</button></div><img id="pinned-image" alt="Pinned drawing"><p id="pinned-label"></p></section>
     </section>
@@ -39,7 +39,18 @@
             <p class="hint" id="local-pen-note" aria-live="polite">If the buttons move in the opposite direction, swap the two positions, then click Raise pen to test. Swapping settings does not move the pen.</p>
             <p class="hint">Set a height, then click Raise or Lower to apply it. The buttons move the pen holder vertically without drawing or moving the carriage across the paper. Values are servo settings, not measured millimetres.</p>
           </div>
-          <details class="command-details"><summary>Drawing speed & setup</summary><p class="hint">Place the carriage at home and secure the sheet before starting a drawing. Check that the raised pen clears the paper and the lowered pen rests lightly on it. Speeds are driver percentages.</p>
+          <div class="pen-controls" role="group" aria-label="Drawing starting point">
+            <h3>Drawing starting point</h3>
+            <p id="local-origin-note" class="hint" role="status" aria-live="polite"></p>
+            <p class="hint">Place the carriage at the machine’s home corner, then set zero. X follows the long machine axis; Y follows the short axis. Positive values move away from home, even for portrait artwork.</p>
+            <button id="local-origin-zero" type="button" disabled>Carriage is at home — set zero</button>
+            <div class="field-pair"><label class="field">X offset (mm)<input id="local-origin-x" type="number" min="0" max="299.9" step="0.1" value="0"></label><label class="field">Y offset (mm)<input id="local-origin-y" type="number" min="0" max="217.9" step="0.1" value="0"></label></div>
+            <div class="local-buttons"><button class="primary" id="local-origin-move" disabled>Move pen to offset</button><button id="local-origin-return" disabled>Return to zero</button></div>
+            <label class="field">Nudge distance<select id="local-origin-step"><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
+            <div class="local-buttons origin-nudges" role="group" aria-label="Nudge starting point"><button id="local-origin-left" aria-label="Move in negative X" disabled>← X−</button><button id="local-origin-right" aria-label="Move in positive X" disabled>X+ →</button><button id="local-origin-up" aria-label="Move in negative Y" disabled>↑ Y−</button><button id="local-origin-down" aria-label="Move in positive Y" disabled>Y+ ↓</button></div>
+            <p class="hint">Move, nudge, and Return raise the pen before moving the carriage. Set zero only records its position. The next drawing starts from the applied offset, including its page margins; every pen pass returns there. After moving the carriage by hand or cycling power, restore home and set zero again.</p>
+          </div>
+          <details class="command-details"><summary>Drawing speed & setup</summary><p class="hint">Secure the sheet and choose the starting point before sending a drawing. Check that the raised pen clears the paper and the lowered pen rests lightly on it. Speeds are driver percentages.</p>
             <div class="field-pair"><label class="field">Drawing speed<input id="local-speed-down" type="number" min="1" max="100" value="15"></label><label class="field">Travel speed<input id="local-speed-up" type="number" min="1" max="100" value="40"></label></div>
           </details>
           <div class="pen-controls" role="group" aria-label="Distance calibration">
@@ -87,9 +98,11 @@
         <div class="source-meta"><span id="source-name">No photo selected</span><span class="local-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Stays on your device</span></div>
       </section>
       <section class="method-section" data-panels="generate">
-        <div class="section-heading"><h2>Drawing style</h2><span class="subtle">9 ways to draw</span></div>
+        <div class="section-heading"><h2>Drawing style</h2><span class="subtle">12 ways to draw</span></div>
         <div id="method-grid" class="method-grid" role="group" aria-label="Drawing style"></div>
         <p id="method-description" class="method-description">Thousands of little dots. One completely new picture.</p>
+        <label id="trace-preserve-row" class="check-row" hidden><input id="trace-preserve" type="checkbox" checked>Keep original black lines</label>
+        <p id="trace-preserve-note" class="hint" hidden>Original resolution · no cleanup or photo adjustments. Pen width controls the printed thickness.</p>
         <div class="preset-row" role="group" aria-label="Detail preset"><button data-preset="Minimal">Minimal</button><button data-preset="Balanced">Balanced</button><button data-preset="Detailed" class="selected" aria-pressed="true">Detailed</button></div>
       </section>
       <details class="control-section" data-panels="generate" open>
@@ -114,7 +127,7 @@
       <details class="control-section" data-panels="source" open>
         <summary>Photo adjustments</summary>
         <div class="detail-content">
-          <label class="field">Working resolution<select id="resolution"><option value="600">Quick · 600 px</option><option value="1000" selected>Standard · 1000 px</option><option value="1800">Fine · 1800 px</option></select></label>
+          <label class="field">Working resolution<select id="resolution"><option value="original" hidden>Original image · no resizing</option><option value="600">Quick · 600 px</option><option value="1000" selected>Standard · 1000 px</option><option value="1800">Fine · 1800 px</option></select></label>
           <label class="slider-field"><span>Brightness<output id="brightness-out">1.00</output></span><input id="brightness" type="range" min="0.25" max="2.5" step="0.05" value="1"></label>
           <label class="slider-field"><span>Contrast<output id="contrast-out">1.00</output></span><input id="contrast" type="range" min="0.25" max="3" step="0.05" value="1"></label>
           <label class="check-row"><input id="invert" type="checkbox">Invert photo tones</label>
@@ -211,7 +224,7 @@
     <p class="hint">Use in local plotter selects this text for Estimate and Send to AxiDraw. A job starts only when you click Start pass. Keep your machine calibration; the text SVG uses its original millimetre dimensions.</p>
     <p class="hint">Your text stays in this browser until you download or send it to the local helper. Reloading clears the editor. <a href="./font-notices.html" target="_blank" rel="noopener">Stroke font credits</a></p>
   </dialog>
-  <dialog id="help-dialog"><div class="dialog-heading"><h2>A small studio. Lots to explore.</h2><button class="icon-button" id="help-close" aria-label="Close help">×</button></div><p>Choose your own photo to begin. Pick a style and tune it until it feels right.</p><div class="help-grid"><div><h3>Find your mark</h3><p>Stippling uses individual dots. Voronoi stippling relaxes them into more even spacing. Contours trace tones. Ridgelines and 3D views turn light into terrain. Hatching, circles, and scribbles add texture.</p></div><div><h3>Make it colorful</h3><p>Open Ink & color layers. Separate subject and background using a tone cutoff, or use up to four tone bands. Pick a color for each layer.</p></div><div><h3>Keep your originals private</h3><p>Photos are processed in this browser and are never uploaded by this app. Reloading clears them. The drawing tools download on your first visit.</p></div><div><h3>Take it to paper</h3><p>Set paper size and margins, then download SVG, PNG, or all files. The archive includes one SVG per visible color layer for separate pen passes. Dots are filled SVG circles.</p></div></div><p class="hint">Subject separation follows tones, so busy backgrounds may need tuning. 3D heights come from photo tones rather than measured scene depth. Higher detail takes longer; the page stays responsive while your drawing is built.</p><button class="primary" id="help-done">Let's make something</button></dialog>
+  <dialog id="help-dialog"><div class="dialog-heading"><h2>A small studio. Lots to explore.</h2><button class="icon-button" id="help-close" aria-label="Close help">×</button></div><p>Choose your own photo to begin. Pick a style and tune it until it feels right.</p><div class="help-grid"><div><h3>Find your mark</h3><p>Trace bitmap uses Inkscape-style Brightness cutoff with Potrace. Filled ink keeps the traced shape; Pen paths shows the boundaries the pen will draw. Centerline trace follows each stroke once. Stippling uses individual dots. Voronoi stippling relaxes them into more even spacing. Contours trace tones. Ridgelines and 3D views turn light into terrain. Hatching, circles, and scribbles add texture.</p></div><div><h3>Make it colorful</h3><p>Open Ink & color layers. Separate subject and background using a tone cutoff, or use up to four tone bands. Pick a color for each layer.</p></div><div><h3>Keep your originals private</h3><p>Photos are processed in this browser and are never uploaded by this app. Reloading clears them. The drawing tools download on your first visit.</p></div><div><h3>Take it to paper</h3><p>Set paper size and margins, then download SVG, PNG, or all files. The archive includes one SVG per visible color layer for separate pen passes. Dots are filled SVG circles.</p></div></div><p class="hint">Subject separation follows tones, so busy backgrounds may need tuning. 3D heights come from photo tones rather than measured scene depth. Higher detail takes longer; the page stays responsive while your drawing is built.</p><p class="hint"><a href="./vendor/potrace/NOTICE.txt" target="_blank" rel="noopener">Potrace credits</a> · <a href="./vendor/potrace/source.tar.gz" download>Potrace source</a></p><button class="primary" id="help-done">Let's make something</button></dialog>
 
   <div class="toast" id="toast" role="status" hidden></div><noscript><p>This studio needs JavaScript to process photos on your device.</p></noscript>
 </body></html>

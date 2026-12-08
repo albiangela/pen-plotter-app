@@ -2,6 +2,8 @@
 
 Turn a photo into pen-and-ink artwork, with a browser studio, an interactive notebook, and a local AxiDraw A4/A3 workflow.
 
+Load a PNG, JPG, or WebP scan and choose **Draw → Trace bitmap**. This uses **Potrace 1.16**, the tracing engine behind Inkscape’s **Brightness cutoff**, with the original image resolution and Bézier curves. The default cutoff is **0.45**, Speckles **2**, Smooth corners **1.00**, and Optimize tolerance **0.20**. Raise the cutoff to include lighter pixels; set Speckles to 0 to keep tiny marks. **Filled ink** preserves silhouettes and holes; **Pen paths** previews their boundaries at your pen width. The plotter follows those boundaries; solid fills are not automatically hatched. **Centerline trace** remains available for following each stroke once. Reload the page and original image after updating.
+
 [Open the studio](https://albiangela.github.io/pen-plotter-app/) · [Windows setup](WINDOWS.md) · [Drawing guide](GUIDE.md) · [AxiDraw workflow](docs/PLOTTER_WORKFLOW.md)
 
 ## Start here
@@ -64,7 +66,7 @@ Keep the app folder in the same location after setup. If you move or rename an i
 
 The studio has a dark workspace, a large paper preview, and **Photo → Draw → Plot & export** stages, informed by [PlotterForge](https://github.com/AdrienLF/plotterforge). The Plot stage reviews the page, color passes, and drawing/travel distances before export. See [Acknowledgments](ACKNOWLEDGMENTS.md).
 
-- Nine drawing methods: topographic contours, channel outlines, ridgelines, angled 3D landscapes and city skylines, crosshatching, single point art (stippling), Voronoi stippling, circle halftones, and circle scribbles.
+- Drawing methods: bitmap and centerline tracing, topographic contours, channel outlines, ridgelines, angled 3D landscapes and city skylines, crosshatching, single point art (stippling), Voronoi stippling, mosaics, circle halftones, and circle scribbles.
 - Single ink, separate subject/background colors, or two to four tone layers, with individual colors and visibility.
 - SVG and PNG downloads, plus a ZIP containing the drawing, settings, and registered SVGs for separate color passes.
 - Repeatable seeds, presets, paper sizes, margins, and pen widths.
@@ -99,14 +101,22 @@ Run the first two code cells to open the workbench. Choose your own photo using 
 import photoplot as pp
 
 photo = pp.Photo("/path/to/your/photo.jpg")
-drawing = pp.point_art(photo, spacing=3, property="auto", seed=7)
+drawing = pp.point_art(photo, spacing=2, density=2, property="auto", seed=7)
 drawing = pp.color_layers(drawing, photo, mode="subject")
 drawing.save_svg("drawing.svg", stroke_mm=0.45)
 ```
 
-For relaxed Voronoi dots, use `pp.voronoi_stipple(photo, n_points=2500, iterations=15, seed=7)`. See the [guide](GUIDE.md) for controls, 3D views, and color separation. Subject separation uses image tones; it is not semantic object detection. The 3D views derive artistic heights from image values.
+For stronger stippling, choose **Detailed**, then increase **Dot density** (up to 8) or reduce spacing. Voronoi uses **15,000 dots** in Balanced and **40,000** in Detailed, with a maximum of **100,000**, including for small images. Dot size remains independent.
+
+For relaxed Voronoi dots, use `pp.voronoi_stipple(photo, n_points=15000, iterations=15, seed=7)`. See the [guide](GUIDE.md) for controls, 3D views, and color separation. Subject separation uses image tones; it is not semantic object detection. The 3D views derive artistic heights from image values.
+
+For **Mosaic**, choose **Draw → Mosaic**. Square tile outlines grow with the photo's tones. **Tile spacing** controls detail, **Tile gap** leaves white space between full-size tiles, and **Size from** selects darkness, brightness, edges, or saturation. Try **Detailed** for finer tiles. Each tile stays in one color layer; SVG, PNG, and separate pen passes use the same outlines. Python: `pp.mosaic(photo, spacing=16, gap=15)`.
 
 ## Use your AxiDraw A4/A3
+
+**Plot & export → Drawing starting point** lets you move the raised pen before a new drawing. With the carriage physically at its machine home corner, click **Carriage is at home — set zero**. Enter X/Y offsets in millimetres and click **Move pen to offset**, or use the nudge arrows. **Return to zero** moves back with the pen raised. X follows the machine’s long axis; Y follows its short axis, including for portrait artwork. The applied offset becomes the next drawing’s origin, with its normal page margins. Each pen pass returns there. The complete page must fit within the remaining travel. Restart the local helper after an existing job finishes to load these controls.
+
+Offsets stay fixed for a queued job and are retained when selecting a saved job for another ink pass. Browser reloads retain the position. After an idle helper restart, an interrupted positioning move, a disconnect, or manually moving the carriage or cycling power, restore machine home and set zero again. Return to zero before changing distance calibration. The machine test uses a 60 × 60 mm page so you can test offsets without a photo.
 
 The local studio setup above includes the official driver. On Windows, double-click **Open Photo Ink.bat** in the app folder. On macOS/Linux, use the three reopening commands above.
 
@@ -143,7 +153,7 @@ node --check web/dist/local-plotter.js
 node --test web/test_*.mjs
 ```
 
-Tests generate temporary patterns in memory instead of using bundled images. They cover drawing geometry, 3D occlusion, color layers, notebook controls, all nine web styles, SVG/PNG/ZIP exports, and AxiDraw job state using a fake driver. They do not operate hardware. GitHub Actions runs these checks on pushes and pull requests.
+Tests generate temporary patterns in memory instead of using bundled images. They cover drawing geometry, ink centerline tracing, 3D occlusion, color layers, notebook controls, all web styles, SVG/PNG/ZIP exports, and AxiDraw job state using a fake driver. They do not operate hardware. GitHub Actions runs these checks on pushes and pull requests.
 
 `photoplot.py` is the drawing engine and `photo_explorer.py` provides notebook controls. The web edition includes a copy of the engine, a small Python adapter, and generated method definitions. Keep those copies synchronized when changing drawing behavior or controls.
 

@@ -4,19 +4,25 @@ import {setupTextWriter} from './text-writer.js';
 import {setupLineSelector} from './line-selector.js';
 const $ = id => document.getElementById(id);
 const meta = {
-  points: {name:'Stippling', tip:'Thousands of little dots. One completely new picture.', icon:'<g fill="currentColor" stroke="none"><circle cx="5" cy="7" r="1"/><circle cx="11" cy="4" r="1"/><circle cx="18" cy="6" r="1"/><circle cx="7" cy="13" r="1"/><circle cx="14" cy="10" r="1"/><circle cx="20" cy="14" r="1"/><circle cx="4" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="17" cy="20" r="1"/></g>'},
-  voronoi: {name:'Voronoi stippling', tip:'Relax dots into even, tone-guided spacing. More steps refine the pattern.', icon:'<path d="m2 8 7-5 8 2 5 7-5 9-9-1-6-6ZM9 3l2 9-3 8m3-8 11 0"/><g fill="currentColor" stroke="none"><circle cx="6" cy="11" r="1.2"/><circle cx="15" cy="8" r="1.2"/><circle cx="15" cy="17" r="1.2"/></g>'},
+  bitmap: {name:'Trace bitmap', tip:'Brightness cutoff · Potrace. Turn the original black ink into filled shapes with smooth curves, as in Inkscape. Raise the cutoff to include lighter pixels. Set Speckles to 0 to keep tiny marks. Choose Pen paths to see the boundaries the pen will draw.', icon:'<path d="M3 19C3 8 8 3 12 6s-6 10-1 12 8-4 10-12Z" fill="currentColor"/>'},
+  trace: {name:'Centerline trace', tip:'Follow each ink stroke once. Keep original black lines preserves small marks and gaps at the source resolution. Ink cutoff selects which pixels count as ink. For Inkscape Brightness cutoff, choose Trace bitmap.', icon:'<path d="M3 19C3 8 8 3 12 6s-6 10-1 12 8-4 10-12"/><path d="m17 5 4 1 1 4"/>'},
+  points: {name:'Stippling', tip:'Raise Dot density or reduce Dot spacing for stronger ink coverage. Density above 1 adds dots while preserving tonal differences. Detailed starts denser; Dot size controls their printed diameter.', icon:'<g fill="currentColor" stroke="none"><circle cx="5" cy="7" r="1"/><circle cx="11" cy="4" r="1"/><circle cx="18" cy="6" r="1"/><circle cx="7" cy="13" r="1"/><circle cx="14" cy="10" r="1"/><circle cx="20" cy="14" r="1"/><circle cx="4" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="17" cy="20" r="1"/></g>'},
+  voronoi: {name:'Voronoi stippling', tip:'Raise Dot count for stronger ink coverage, up to 100,000. Detailed starts at 40,000 dots. Relaxation steps refine placement; Dot size controls printed diameter.', icon:'<path d="m2 8 7-5 8 2 5 7-5 9-9-1-6-6ZM9 3l2 9-3 8m3-8 11 0"/><g fill="currentColor" stroke="none"><circle cx="6" cy="11" r="1.2"/><circle cx="15" cy="8" r="1.2"/><circle cx="15" cy="17" r="1.2"/></g>'},
   topo: {name:'Contours', tip:'Follow the light with nested, topographic lines.', icon:'<path d="M3 15C0 7 11 1 17 4s6 10 2 15S6 24 3 15Z"/><path d="M7 14c-2-5 5-9 9-6s3 7 0 10-7 1-9-4Z"/><path d="M11 13c-1-2 2-4 4-2s0 5-2 4-2-1-2-2Z"/>'},
   ridges: {name:'Ridgelines', tip:'Stack simple lines into a landscape of light and shadow.', icon:'<path d="M2 19h4l5-8 4 5 3-2 4 5M2 14h4l5-8 4 5 3-2 4 5M2 9h4l5-8 4 5 3-2 4 5"/>'},
   terrain3d: {name:'3D terrain', tip:'Turn tones into an angled landscape or a miniature city.', icon:'<path d="m2 16 10 6 10-6-10-6ZM5 16V9l4-2v11M9 10l5-3v12M14 7V2l4 2v14M18 9l4 2v5"/>'},
   hatch: {name:'Hatching', tip:'Build shadows with layers of fine, crossing strokes.', icon:'<path d="m2 8 6-6M2 15 13-13M3 21 18-18M10 22 12-12M17 22l5-5M4 3l17 17M2 8l14 14M10 2l12 12"/>'},
+  mosaic: {name:'Mosaic', tip:'Square tile outlines grow with your photo’s tones. Reduce Tile spacing for more detail and adjust Tile gap for white space. Each tile uses one ink; the pen draws its outline.', icon:'<rect x="2" y="2" width="8" height="8"/><rect x="15" y="4" width="5" height="5"/><rect x="4" y="15" width="5" height="5"/><rect x="13" y="13" width="9" height="9"/>'},
   circles: {name:'Circle halftone', tip:'Small circles grow and overlap to reveal your image.', icon:'<circle cx="6" cy="6" r="4"/><circle cx="17" cy="6" r="3"/><circle cx="6" cy="17" r="3"/><circle cx="17" cy="17" r="5"/>'},
   channels: {name:'Outlines', tip:'Trace the edges, silhouettes, and textures of your subject.', icon:'<path d="M3 21c-3-7 4-6 2-11S14 1 18 4s-1 6 2 9 2 10-5 9-7-7-8-3M8 16c-3-6 7-11 7-6s4 7 1 8-5-5-8-2Z"/>'},
   scribble: {name:'Scribble', tip:'A loose tangle of looping lines, guided by your photo.', icon:'<path d="M2 18c6-18 17-17 13-7S1 23 5 13s18-7 13 3S7 22 10 11s15-7 11 4"/>'},
 };
 let definitions, values = {}, presets = {}, method = 'points';
 const extras = {
+  bitmap:{output:'filled',optimize_curves:true,invert:false},
+  trace:{polarity:'dark',mode:'centerline',preserve:true},
   points:{property:'auto'}, voronoi:{property:'auto'}, circles:{property:'darkness',grid:'staggered'}, scribble:{property:'darkness'},
+  mosaic:{property:'darkness'},
   terrain3d:{style:'landscape',property:'brightness',hidden_lines:true,show_base:true}, ridges:{invert:'auto'},
 };
 const tracing = {feature:'auto',layout:'auto',direction:'auto'};
@@ -115,8 +121,8 @@ function scheduleRender() {
 }
 function snapshot() {
   return {
-    method, source_name:sourceName, working_size:Number($('resolution').value),
-    parameters:{...values[method], ...extras[method], downsample:Number($('downsample').value)},
+    method, source_name:sourceName, working_size:$('resolution').value==='original'?'original':Number($('resolution').value),
+    parameters:{...values[method], ...extras[method], downsample:method==='trace'?1:Number($('downsample').value)},
     adjustments:{brightness:Number($('brightness').value),contrast:Number($('contrast').value),invert:$('invert').checked},
     tracing:{...tracing},
     colors:{mode:$('color-mode').value,source:$('layer-source').value,threshold:Number($('layer-cutoff').value),
@@ -161,7 +167,7 @@ function showResult(result) {
     $('layer-legend').append(item);
   }
   badge(result.marks ? 'Your drawing' : 'No marks');
-  status(result.marks ? `Ready in ${result.seconds.toFixed(1)}s · ${result.working_dimensions.join(' × ')} working pixels · Your photo stays on this device.` : 'No marks at these settings. Enable a color layer, lower the cutoff, or try a different image property.');
+  status(result.marks ? `Ready in ${result.seconds.toFixed(1)}s · ${result.working_dimensions.join(' × ')} working pixels · Your photo stays on this device.` : active.settings.method==='bitmap' ? 'No ink at these settings. Raise Brightness cutoff or reduce Speckles.' : 'No marks at these settings. Enable a color layer, lower the cutoff, or try a different image property.');
   setDownloads(result.marks > 0);
 }
 function startEngine() {
@@ -236,9 +242,23 @@ function makeSelect(labelText, key, options, value, callback) {
 }
 function specialControls() {
   $('special-controls').replaceChildren();
+  if (method === 'bitmap') {
+    makeSelect('Trace output','output',[['Filled ink · Inkscape result','filled'],['Pen paths · shape boundaries','paths']],extras.bitmap.output,value=>{extras.bitmap.output=value;traceControls();markDirty();});
+    for (const [key,labelText] of [['optimize_curves','Optimize curves'],['invert','Invert bitmap']]) {
+      const label=document.createElement('label');label.className='check-row';
+      const check=document.createElement('input');check.type='checkbox';check.id='bitmap-'+key;check.checked=extras.bitmap[key];
+      check.addEventListener('change',()=>{extras.bitmap[key]=check.checked;markDirty();});
+      label.append(check,document.createTextNode(labelText));$('special-controls').append(label);
+    }
+  }
+  if (method === 'trace') {
+    makeSelect('Trace mode','mode',[['Centerline · pen strokes','centerline'],['Outline · ink shapes','outline']],extras.trace.mode,value=>{extras.trace.mode=value;markDirty();});
+    makeSelect('Trace ink','polarity',[['Automatic','auto'],['Dark ink on light paper','dark'],['Light ink on dark paper','bright']],extras.trace.polarity,value=>{extras.trace.polarity=value;markDirty();});
+    if (extras.trace.preserve) {$('option-polarity').value='dark';$('option-polarity').disabled=true;}
+  }
   const properties = [['Darkness','darkness'],['Brightness','brightness'],['Edge strength','edges'],['Color saturation','saturation']];
-  if (['points','voronoi','circles','scribble','terrain3d'].includes(method)) {
-    const label = {points:'Dots from',voronoi:'Dots from',circles:'Size from',scribble:'Shade from',terrain3d:'Height from'}[method];
+  if (['points','voronoi','mosaic','circles','scribble','terrain3d'].includes(method)) {
+    const label = {points:'Dots from',voronoi:'Dots from',mosaic:'Size from',circles:'Size from',scribble:'Shade from',terrain3d:'Height from'}[method];
     makeSelect(label,'property',['points','voronoi'].includes(method) ? [['Automatic','auto'],...properties] : properties,extras[method].property,value=>{extras[method].property=value;markDirty();});
   }
   if (method === 'circles') makeSelect('Circle grid','grid',[['Staggered','staggered'],['Square','square']],extras.circles.grid,value=>{extras.circles.grid=value;markDirty();});
@@ -263,23 +283,55 @@ function renderParameters() {
   for (const [name,spec] of Object.entries(definitions[method].params)) {
     if (name==='street_gap' && extras.terrain3d.style!=='city') continue;
     const [title,,low,high,step=1] = spec;
+    const locked=method==='trace'&&extras.trace.preserve&&name!=='threshold';
+    const value=locked?0:values[method][name];
     const label=document.createElement('label');label.className='slider-field';
     const row=document.createElement('span');row.append(document.createTextNode(title));
-    const output=document.createElement('output');output.textContent=formatNumber(values[method][name],step);row.append(output);
-    const input=document.createElement('input');input.type='range';input.min=low;input.max=high;input.step=step;input.value=values[method][name];input.id='param-'+name;
+    const output=document.createElement('output');output.textContent=formatNumber(value,step);row.append(output);
+    const input=document.createElement('input');input.type='range';input.min=low;input.max=high;input.step=step;input.value=value;input.id='param-'+name;input.disabled=locked;
     input.addEventListener('input',()=>{output.textContent=formatNumber(input.value,step);});
     input.addEventListener('change',()=>{values[method][name]=Number(input.value);presets[method]='Custom';updatePreset();markDirty();});
     label.append(row,input);$('parameters').append(label);
   }
 }
 function updatePreset() {
-  $('preset-label').textContent=presets[method];
+  const preserved=method==='trace'&&extras.trace.preserve;
+  $('preset-label').textContent=preserved?'Original lines':presets[method];
   for (const button of document.querySelectorAll('[data-preset]')) {
-    const selected=button.dataset.preset===presets[method];button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
+    button.disabled=preserved;
+    button.title=preserved?'Turn off Keep original black lines to use cleanup presets.':'';
+    const selected=!preserved&&button.dataset.preset===presets[method];button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
   }
+}
+function traceControls() {
+  const preserve=method==='bitmap'||(method==='trace'&&extras.trace.preserve);
+  $('trace-preserve-row').hidden=method!=='trace';
+  $('trace-preserve').checked=extras.trace.preserve;
+  $('trace-preserve-note').hidden=!preserve;
+  $('trace-preserve-note').textContent=method==='bitmap'
+    ? 'Original resolution · Brightness cutoff. Filled ink keeps the traced silhouette. The pen follows its boundaries; solid areas are not automatically filled.'
+    : 'Original resolution · no cleanup or photo adjustments. Pen width controls the printed thickness.';
+  for (const [id,value] of Object.entries({resolution:'original',brightness:'1',contrast:'1',invert:false,'color-mode':'single','ink-color':'#000000'})) {
+    const control=$(id), property=control.type==='checkbox'?'checked':'value';
+    if (preserve) {
+      if (!('tracePrevious' in control.dataset)) control.dataset.tracePrevious=JSON.stringify(control[property]);
+      control[property]=value;
+    } else if ('tracePrevious' in control.dataset) {
+      control[property]=JSON.parse(control.dataset.tracePrevious);delete control.dataset.tracePrevious;
+    }
+    control.disabled=preserve;
+  }
+  document.querySelector('#resolution option[value="original"]').hidden=!preserve;
+  for (const id of ['brightness','contrast']) $(id+'-out').textContent=Number($(id).value).toFixed(2);
+  $('downsample').disabled=['trace','bitmap'].includes(method);
+  $('downsample').title=['trace','bitmap'].includes(method)?'Tracing uses every pixel at its selected resolution.':'';
+  $('stroke').disabled=method==='bitmap'&&extras.bitmap.output==='filled';
+  $('stroke').title=$('stroke').disabled?'Filled ink preserves the traced shape. Choose Pen paths to preview the pen width.':'';
+  renderColorControls();
 }
 function switchMethod(key) {
   method=key;
+  traceControls();
   for (const card of document.querySelectorAll('.method-card')) {const selected=card.dataset.method===key;card.classList.toggle('selected',selected);card.setAttribute('aria-pressed',String(selected));}
   $('method-description').textContent=meta[key].tip;
   $('stroke').value=['points','voronoi'].includes(method)?pointSize:penSize;
@@ -310,9 +362,10 @@ async function setImage(file, name) {
     image.src=url;await image.decode();
     if (image.naturalWidth<2 || image.naturalHeight<2) throw new Error('Choose a photo at least 2 × 2 pixels.');
     if (image.naturalWidth*image.naturalHeight>50000000) throw new Error('Please resize photos larger than 50 megapixels first.');
-    const scale=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight));
-    const canvas=document.createElement('canvas');canvas.width=Math.max(2,Math.round(image.naturalWidth*scale));canvas.height=Math.max(2,Math.round(image.naturalHeight*scale));
-    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    // Keep source pixels: other styles resize in the worker, while original-line
+    // tracing needs the full image even when it is selected after another style.
+    const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+    const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,canvas.width,canvas.height);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!blob) throw new Error('This image could not be decoded. Please try another photo.');
     imageBuffer=await blob.arrayBuffer();sourceVersion++;sourceName=name;
@@ -352,6 +405,7 @@ function setupEvents() {
   new ResizeObserver(setZoom).observe($('preview-stage'));
   $('render').addEventListener('click',runRender);$('retry').addEventListener('click',startEngine);
   $('auto-update').addEventListener('change',()=>{if($('auto-update').checked && renderedRevision!==revision)scheduleRender();});
+  $('trace-preserve').addEventListener('change',()=>{extras.trace.preserve=$('trace-preserve').checked;traceControls();specialControls();renderParameters();updatePreset();markDirty();});
   $('photo-input').addEventListener('change',async event=>{const file=event.target.files?.[0];if(file){try{await setImage(file,file.name);}catch(error){status(error.message,false,true);}}event.target.value='';});
   const upload=$('upload-zone');
   for(const name of ['dragenter','dragover'])upload.addEventListener(name,event=>{event.preventDefault();upload.classList.add('dragging');});

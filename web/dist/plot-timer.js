@@ -6,6 +6,17 @@ export function formatDuration(seconds, roundUp=false) {
   return `${hours ? hours+':'+String(minutes).padStart(2,'0') : String(minutes).padStart(2,'0')}:${String(rest).padStart(2,'0')}`;
 }
 
+export function formatEstimate(seconds) {
+  if (!Number.isFinite(seconds) || seconds<0) return '—';
+  const total=Math.round(seconds);
+  const hours=Math.floor(total/3600), minutes=Math.floor(total/60)%60, rest=total%60;
+  const parts=[];
+  if (hours) parts.push(`${hours} h`);
+  if (minutes) parts.push(`${minutes} min`);
+  if (rest || !parts.length) parts.push(`${rest} s`);
+  return parts.join(' ');
+}
+
 export function timerDisplay(job, operation) {
   const timing=job?.timing;
   if (!timing) return {elapsed:'—',remaining:'—',pass:'',note:'Timing is unavailable for this job. New jobs use the timer after the local helper is updated.'};

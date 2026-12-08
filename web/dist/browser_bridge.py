@@ -15,12 +15,15 @@ from PIL import Image, ImageEnhance, ImageOps
 import photoplot as pp
 
 METHODS = {
+    "bitmap": pp.trace_bitmap,
+    "trace": pp.trace_lines,
     "topo": pp.topo_contours, "channels": pp.channel_lines,
     "ridges": pp.ridgelines, "terrain3d": pp.terrain_3d,
     "hatch": pp.crosshatch, "points": pp.point_art, "voronoi": pp.voronoi_stipple,
-    "circles": pp.circle_halftone, "scribble": pp.circle_scribble,
+    "circles": pp.circle_halftone, "scribble": pp.circle_scribble, "mosaic": pp.mosaic,
 }
 _source = None
+_trace_source = None
 _signature = None
 _base = None
 _photo = None
@@ -34,9 +37,10 @@ def plot_plan(drawing, page):
 
 
 def load_source(path):
-    global _source, _signature, _base, _drawing
+    global _source, _trace_source, _signature, _base, _drawing
     with Image.open(path) as opened:
-        _source = ImageOps.exif_transpose(opened).convert("RGB")
+        _trace_source = ImageOps.exif_transpose(opened).convert('RGBA')
+        _source = pp._paper_rgb(opened)
     if min(_source.size) < 2:
         raise ValueError("Please choose an image at least 2 × 2 pixels.")
     _signature = _base = _drawing = None
@@ -44,23 +48,26 @@ def load_source(path):
 
 def render_request(payload):
     global _signature, _base, _photo, _drawing, _settings
-    request = json.loads(payload)
+    request = pp.original_trace_settings(json.loads(payload))
     if _source is None:
         raise ValueError("Choose a photo first.")
     method = request["method"]
     if method not in METHODS:
-        raise ValueError("Choose one of the nine drawing styles.")
+        raise ValueError("Choose one of the available drawing styles.")
     started = time.perf_counter()
     signature = json.dumps({k: request[k] for k in ("method", "parameters", "adjustments", "working_size", "tracing")}, sort_keys=True)
     if signature != _signature:
         image = _source.copy()
-        size = min(1800, max(120, int(request["working_size"])))
-        image.thumbnail((size, size), Image.Resampling.LANCZOS)
+        if request["working_size"] != "original":
+            size = min(1800, max(120, int(request["working_size"])))
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
         image = ImageEnhance.Brightness(image).enhance(request["adjustments"]["brightness"])
         image = ImageEnhance.Contrast(image).enhance(request["adjustments"]["contrast"])
         if request["adjustments"]["invert"]:
             image = ImageOps.invert(image)
         _photo = pp.Photo(image, name="photo", verbose=False, **request["tracing"])
+        if method == 'bitmap':
+            _photo.trace_image = _trace_source
         _photo.bw = image.convert("L")
         params = dict(request["parameters"])
         if method in ("topo", "channels"):
@@ -123,7 +130,9 @@ def drawing_png(drawing, *, paper="A4", margin=15, orientation="auto", stroke_mm
     if background is not None and opacity > 0:
         ax.imshow(background, extent=(ox, ox + drawing.width * scale,
                                      oy + drawing.height * scale, oy), alpha=opacity)
-    strokes = [(p, color) for p, color in zip(drawing.paths, drawing.colors) if len(p) > 1]
+    if isinstance(drawing, pp.BitmapDrawing):
+        drawing.paint(ax, scale, (ox, oy), stroke_mm * 72 / 25.4 * zoom)
+    strokes = [] if isinstance(drawing, pp.BitmapDrawing) else [(p, color) for p, color in zip(drawing.paths, drawing.colors) if len(p) > 1]
     paths = [p * scale + [ox, oy] for p, _ in strokes]
     ax.add_collection(LineCollection(paths, colors=[color for _, color in strokes] or "black", linewidths=stroke_mm * 72 / 25.4 * zoom,
                                     capstyle="round", joinstyle="round"))

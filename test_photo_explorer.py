@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 
 import photoplot as pp
 from photo_explorer import PhotoExplorer, drawing_png
@@ -21,13 +21,347 @@ def sample_photo(width=240, height=180):
     return Image.fromarray(intensity.astype("uint8")).convert("RGB")
 
 
+class TraceDrawingTests(unittest.TestCase):
+    def trace(self, image, **params):
+        return pp.trace_lines(pp.Photo(image, verbose=False), **params)
+
+    def test_thick_stroke_becomes_one_centerline(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).line((10, 40, 90, 40), fill="black", width=7)
+        drawing = self.trace(image)
+        self.assertEqual(len(drawing), 1)
+        self.assertEqual(drawing.paths[0].shape, (2, 2))
+        np.testing.assert_allclose(drawing.paths[0][:, 1], 40, atol=1)
+        self.assertGreater(drawing.pen_down, 70)
+        self.assertLess(drawing.pen_down, 85)
+
+    def test_loops_remain_closed_even_with_large_simplification(self):
+        for box in ((10, 10, 90, 72), (40, 30, 48, 38)):
+            image = Image.new("RGB", (101, 83), "white")
+            ImageDraw.Draw(image).ellipse(box, outline="black", width=2)
+            for simplify in (0, 0.6, 20):
+                drawing = self.trace(image, simplify=simplify)
+                self.assertEqual(len(drawing), 1)
+                path = drawing.paths[0]
+                np.testing.assert_array_equal(path[0], path[-1])
+                self.assertGreaterEqual(len(np.unique(path, axis=0)), 3)
+
+    def test_intersections_preserve_branches_without_retracing_edges(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.line((10, 40, 90, 40), fill="black", width=1)
+        ink.line((50, 10, 50, 72), fill="black", width=1)
+        drawing = self.trace(image, simplify=0)
+        self.assertEqual(len(drawing), 4)
+        self.assertAlmostEqual(drawing.pen_down, 142)
+        edges = [tuple(sorted((tuple(a), tuple(b)))) for path in drawing.paths for a, b in zip(path, path[1:])]
+        self.assertEqual(len(edges), len(set(edges)))
+        for path in drawing.paths:
+            self.assertTrue(np.array_equal(path[0], [50, 40]) or np.array_equal(path[-1], [50, 40]))
+
+    def test_diagonal_and_parallel_lines_do_not_gain_false_branches(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.line((10, 10, 90, 40), fill="black", width=1)
+        ink.line((10, 25, 90, 55), fill="black", width=1)
+        drawing = self.trace(image)
+        self.assertEqual(len(drawing), 2)
+        self.assertTrue(all(len(p) == 2 for p in drawing.paths))
+
+    def test_gap_closing_is_optional_and_preserves_page_edge_strokes(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.line((0, 0, 49, 0), fill="black", width=1)
+        ink.line((52, 0, 100, 0), fill="black", width=1)
+        self.assertEqual(len(self.trace(image)), 2)
+        drawing = self.trace(image, gap_close=1)
+        self.assertEqual(len(drawing), 1)
+        np.testing.assert_array_equal(drawing.paths[0], [[0, 0], [100, 0]])
+
+    def test_speckle_filter_preserves_independent_ink_marks(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.line((10, 40, 90, 40), fill="black", width=3)
+        ink.point((5, 5), fill="black")
+        self.assertEqual(len(self.trace(image)), 1)
+        drawing = self.trace(image, despeckle=0)
+        self.assertEqual(len(drawing), 2)
+        self.assertTrue(any(len(p) == 1 for p in drawing.paths))
+
+    def test_cutoff_and_ink_polarity(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).line((10, 40, 90, 40), fill=(180, 180, 180), width=3)
+        self.assertEqual(len(self.trace(image)), 0)
+        faint = self.trace(image, threshold=0.2)
+        light = self.trace(ImageOps.invert(image), threshold=0.2)
+        explicit = self.trace(ImageOps.invert(image), threshold=0.2, polarity="bright")
+        self.assertEqual(len(faint), 1)
+        np.testing.assert_array_equal(faint.paths[0], light.paths[0])
+        np.testing.assert_array_equal(light.paths[0], explicit.paths[0])
+
+    def test_transparent_paper_is_white(self):
+        image = Image.new("RGBA", (101, 83), (0, 0, 0, 0))
+        ImageDraw.Draw(image).line((10, 40, 90, 40), fill=(0, 0, 0, 255), width=3)
+        drawing = self.trace(image)
+        self.assertEqual(len(drawing), 1)
+        self.assertGreater(drawing.pen_down, 70)
+
+    def test_empty_small_images_and_odd_sizes_stay_in_bounds(self):
+        for size in ((2, 2), (3, 11), (101, 83)):
+            for color in ("white", "black", "gray"):
+                self.assertEqual(len(self.trace(Image.new("RGB", size, color))), 0)
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).line((0, 40, 100, 40), fill="black", width=5)
+        for downsample in (1, 2, 4):
+            drawing = self.trace(image, downsample=downsample, threshold=0.2)
+            self.assertEqual((drawing.width, drawing.height), (101, 83))
+            points = np.concatenate(drawing.paths)
+            self.assertTrue(np.isfinite(points).all())
+            self.assertTrue((points >= 0).all())
+            self.assertTrue((points <= [100, 82]).all())
+
+    def test_invalid_trace_settings_raise_clear_errors(self):
+        for params in ({"threshold": 0}, {"threshold": 1}, {"despeckle": -1}, {"despeckle": 1.5},
+                       {"gap_close": -1}, {"gap_close": 1.5}, {"gap_close": 6}, {"simplify": -1},
+                       {"threshold": float("nan")}, {"simplify": float("inf")}, {"smooth": -1},
+                       {"smooth": float("nan")},
+                       {"polarity": "edges"}, {"mode": "unknown"}, {"downsample": 0}):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.trace(Image.new("RGB", (10, 10), "white"), **params)
+
+    def test_smoothing_softens_pixel_steps_and_keeps_stroke_ends(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).line((10, 10, 90, 45), fill="black", width=1)
+        raw = self.trace(image, smooth=0, simplify=0).paths[0]
+        smooth = self.trace(image, smooth=1, simplify=0).paths[0]
+        np.testing.assert_array_equal(raw[[0, -1]], smooth[[0, -1]])
+        self.assertLess(np.linalg.norm(np.diff(smooth, n=2, axis=0), axis=1).sum(),
+                        np.linalg.norm(np.diff(raw, n=2, axis=0), axis=1).sum())
+        self.assertLess(np.linalg.norm(raw - smooth, axis=1).max(), 1)
+
+    def test_smoothing_keeps_a_loop_attached_to_its_branch(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.rectangle((20, 20, 60, 60), outline="black", width=1)
+        ink.line((40, 5, 40, 20), fill="black", width=1)
+        drawing = self.trace(image, smooth=3)
+        self.assertEqual(len(drawing), 2)
+        loop = next(p for p in drawing.paths if np.array_equal(p[0], p[-1]))
+        branch = next(p for p in drawing.paths if not np.array_equal(p[0], p[-1]))
+        self.assertTrue(any(np.array_equal(loop[0], point) for point in branch[[0, -1]]))
+
+
+class OriginalTraceTests(unittest.TestCase):
+    def test_tiny_solid_ink_islands_are_not_erased_by_thinning(self):
+        image = Image.new('RGB', (120, 100), 'white')
+        ink = ImageDraw.Draw(image)
+        for size in (1, 2, 3, 4):
+            x = size * 20
+            ink.rectangle((x, 20, x + size - 1, 20 + size - 1), fill='black')
+        drawing = pp.trace_lines(pp.Photo(image, verbose=False), preserve=True)
+        self.assertEqual(len(drawing), 4)
+        self.assertTrue(all(len(path) == 1 for path in drawing.paths))
+        for path in drawing.paths:
+            x, y = path[0].astype(int)
+            self.assertEqual(image.getpixel((x, y)), (0, 0, 0))
+
+    def test_one_pixel_black_drawing_keeps_every_mark_without_moving_vertices(self):
+        image = Image.new('RGB', (120, 100), 'white')
+        ink = ImageDraw.Draw(image)
+        ink.line([(10, 10), (40, 10), (40, 35), (50, 45), (75, 45), (75, 20)], fill='black')
+        ink.line((10, 70, 100, 70), fill='black')
+        ink.line((50, 55, 50, 90), fill='black')
+        ink.ellipse((85, 10, 110, 40), outline='black', width=1)
+        ink.point((5, 5), fill='black')
+        photo = pp.Photo(image, verbose=False)
+        drawing = pp.trace_lines(photo, preserve=True)
+        actual = np.zeros((100, 120), dtype=bool)
+        for path in drawing.paths:
+            np.testing.assert_array_equal(path, path.astype(int))
+            actual[path[:, 1].astype(int), path[:, 0].astype(int)] = True
+            self.assertTrue((np.abs(np.diff(path, axis=0)) <= 1).all())
+        np.testing.assert_array_equal(actual, np.asarray(image.convert('L')) == 0)
+        self.assertTrue(any(len(path) == 1 for path in drawing.paths))
+        self.assertTrue(any(np.array_equal(path[0], path[-1]) for path in drawing.paths if len(path) > 1))
+
+    def test_preservation_ignores_cleanup_resampling_and_auto_polarity(self):
+        image = Image.new('RGB', (121, 101), 'white')
+        ink = ImageDraw.Draw(image)
+        ink.rectangle((0, 0, 120, 100), outline='black', width=1)
+        ink.line((10, 30, 59, 30), fill='black')
+        ink.line((62, 30, 110, 30), fill='black')
+        ink.point((60, 70), fill='black')
+        photo = pp.Photo(image, verbose=False)
+        reference = pp.trace_lines(photo, polarity='dark', despeckle=0, smooth=0, simplify=0)
+        preserved = pp.trace_lines(photo, preserve=True, polarity='bright', despeckle=100,
+                                   gap_close=3, smooth=3, simplify=3, downsample=8)
+        self.assertEqual(len(reference), len(preserved))
+        for a, b in zip(reference.paths, preserved.paths):
+            np.testing.assert_array_equal(a, b)
+
+
+class BitmapOutlineTests(unittest.TestCase):
+    def trace(self, image, **params):
+        return pp.trace_lines(pp.Photo(image, verbose=False), mode="outline", **params)
+
+    def test_thick_stroke_is_a_closed_outline_instead_of_one_centerline(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).line((10, 40, 90, 40), fill="black", width=7)
+        drawing = self.trace(image, smooth=0, simplify=0)
+        self.assertEqual(len(drawing), 1)
+        path = drawing.paths[0]
+        np.testing.assert_array_equal(path[0], path[-1])
+        np.testing.assert_allclose(path.min(axis=0), [9.5, 36.5])
+        np.testing.assert_allclose(path.max(axis=0), [90.5, 43.5])
+        self.assertGreater(drawing.pen_down, 170)
+        self.assertLess(pp.trace_lines(pp.Photo(image, verbose=False)).pen_down, 85)
+
+    def test_holes_and_separate_marks_remain_closed_and_unconnected(self):
+        image = Image.new("RGBA", (151, 101), (0, 0, 0, 0))
+        ink = ImageDraw.Draw(image)
+        ink.ellipse((10, 10, 80, 90), outline="black", width=7)
+        ink.rectangle((110, 30, 130, 70), fill="black")
+        for simplify in (0, .6, 20):
+            drawing = self.trace(image, simplify=simplify)
+            self.assertEqual(len(drawing), 3)
+            for path in drawing.paths:
+                np.testing.assert_array_equal(path[0], path[-1])
+                self.assertGreaterEqual(len(np.unique(path, axis=0)), 3)
+                self.assertFalse(path[:, 0].min() < 90 < path[:, 0].max())
+            ring = [p for p in drawing.paths if p[:, 0].max() < 90]
+            # Inner and outer boundaries have opposite winding, retaining the hole.
+            areas = [np.sum(p[:-1, 0] * p[1:, 1] - p[1:, 0] * p[:-1, 1]) for p in ring]
+            self.assertLess(areas[0] * areas[1], 0)
+
+    def test_cropped_shapes_close_at_image_edges_without_a_spurious_frame(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).rectangle((0, 20, 40, 82), fill="black")
+        for downsample in (1, 2, 4):
+            path, = self.trace(image, downsample=downsample, smooth=0, simplify=0).paths
+            np.testing.assert_array_equal(path[0], path[-1])
+            self.assertTrue(np.isfinite(path).all())
+            self.assertTrue((path >= 0).all())
+            self.assertTrue((path <= [100, 82]).all())
+            self.assertEqual(path[:, 0].min(), 0)
+            self.assertEqual(path[:, 1].max(), 82)
+            self.assertLess(path[:, 0].max(), 45)
+            self.assertGreater(path[:, 1].min(), 15)
+
+    def test_threshold_dust_and_inverse_ink(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ink = ImageDraw.Draw(image)
+        ink.rectangle((20, 20, 80, 60), fill=(180, 180, 180))
+        ink.point((5, 5), fill="black")
+        self.assertEqual(len(self.trace(image)), 0)
+        dark = self.trace(image, threshold=.2)
+        self.assertEqual(len(dark), 1)
+        light = self.trace(ImageOps.invert(image), threshold=.2)
+        np.testing.assert_array_equal(dark.paths[0], light.paths[0])
+        self.assertEqual(len(self.trace(image, threshold=.2, despeckle=0)), 2)
+
+    def test_smoothing_removes_steps_and_simplification_reduces_vertices(self):
+        image = Image.new("RGB", (101, 83), "white")
+        ImageDraw.Draw(image).ellipse((10, 10, 90, 72), fill="black")
+        raw, = self.trace(image, smooth=0, simplify=0).paths
+        smooth, = self.trace(image, smooth=1, simplify=0).paths
+        reduced, = self.trace(image, smooth=1, simplify=.6).paths
+        self.assertLess(np.linalg.norm(np.diff(smooth, n=2, axis=0), axis=1).sum(),
+                        np.linalg.norm(np.diff(raw, n=2, axis=0), axis=1).sum())
+        self.assertLess(len(reduced), len(raw) / 2)
+        np.testing.assert_array_equal(reduced[0], reduced[-1])
+
+    def test_uniform_images_are_empty_unless_explicitly_tracing_filled_ink(self):
+        for size in ((2, 2), (3, 11), (101, 83)):
+            for color in ("white", "black", "gray"):
+                image = Image.new("RGB", size, color)
+                self.assertEqual(len(self.trace(image, despeckle=0)), 0)
+            image = Image.new("RGB", size, "black")
+            path, = self.trace(image, polarity="dark", despeckle=0, smooth=0, simplify=0).paths
+            np.testing.assert_array_equal(path[0], path[-1])
+            np.testing.assert_array_equal(path.min(axis=0), [0, 0])
+            np.testing.assert_array_equal(path.max(axis=0), np.array(size) - 1)
+
+
+class MosaicTests(unittest.TestCase):
+    def photo(self, value, size=(96, 64)):
+        return pp.Photo(Image.new("RGB", size, value), verbose=False)
+
+    def test_tiles_are_closed_separate_squares_with_exact_gap(self):
+        drawing = pp.mosaic(self.photo("black"), spacing=16, gap=25, blur=0)
+        self.assertEqual(len(drawing), 24)
+        for path in drawing.paths:
+            self.assertEqual(path.shape, (5, 2))
+            np.testing.assert_array_equal(path[0], path[-1])
+            np.testing.assert_allclose(np.ptp(path, axis=0), [12, 12])
+        self.assertAlmostEqual(drawing.paths[1][:, 0].min() - drawing.paths[0][:, 0].max(), 4)
+        self.assertEqual(len(ET.fromstring(drawing.to_svg()).findall('.//{http://www.w3.org/2000/svg}polyline')), 24)
+
+    def test_tones_gamma_cutoff_and_minimum_size_change_tiles(self):
+        white, gray, black = (self.photo(value) for value in ("white", "#808080", "black"))
+        self.assertEqual(len(pp.mosaic(white)), 0)
+        self.assertGreater(len(pp.mosaic(black)), 0)
+        self.assertGreater(len(pp.mosaic(white, property="brightness")), 0)
+        self.assertEqual(len(pp.mosaic(black, property="brightness")), 0)
+        params = dict(spacing=16, gap=0, blur=0, threshold=0)
+        sides = [np.ptp(pp.mosaic(gray, gamma=gamma, **params).paths[0], axis=0)[0]
+                 for gamma in (.5, 1, 2)]
+        self.assertGreater(sides[0], sides[1])
+        self.assertGreater(sides[1], sides[2])
+        self.assertEqual(len(pp.mosaic(gray, threshold=.6, blur=0)), 0)
+        self.assertEqual(len(pp.mosaic(black, min_size=17)), 0)
+        self.assertGreater(len(pp.mosaic(black, spacing=8)), len(pp.mosaic(black, spacing=16)))
+
+    def test_alternate_properties_and_small_images(self):
+        self.assertEqual(len(pp.mosaic(self.photo("white"), property="edges")), 0)
+        self.assertEqual(len(pp.mosaic(self.photo("white"), property="saturation")), 0)
+        self.assertGreater(len(pp.mosaic(self.photo("red"), property="saturation")), 0)
+        for size in ((2, 2), (2, 13), (101, 79)):
+            for gap in (0, 80):
+                with self.subTest(size=size, gap=gap):
+                    drawing = pp.mosaic(self.photo("black", size), gap=gap, min_size=0, downsample=8)
+                    self.assertGreater(len(drawing), 0)
+                    pts = np.concatenate(drawing.paths)
+                    self.assertTrue(np.isfinite(pts).all())
+                    self.assertTrue((pts >= 0).all())
+                    self.assertTrue((pts <= size).all())
+                    for path in drawing.paths:
+                        np.testing.assert_array_equal(path[0], path[-1])
+
+    def test_color_layers_keep_whole_tiles_and_registered_geometry(self):
+        photo = pp.Photo(sample_photo(), verbose=False)
+        drawing = pp.mosaic(photo, spacing=12)
+        colored = pp.color_layers(drawing, photo, mode="bands", n_layers=4)
+        self.assertEqual(len(colored), len(drawing))
+        self.assertGreater(len(set(colored.path_layers)), 1)
+        for before, after in zip(drawing.paths, colored.paths):
+            np.testing.assert_allclose(before, after)
+            np.testing.assert_allclose(after[0], after[-1], atol=1e-12)
+        hidden = pp.color_layers(drawing, photo, mode="bands", n_layers=4, visible=(False, True, True, True))
+        self.assertNotIn("Tone 1", hidden.path_layers)
+        self.assertLess(len(hidden), len(colored))
+        for name in colored.layer_colors:
+            layer = colored.select_layers([name])
+            self.assertEqual(layer.page_layout(), colored.page_layout())
+        optimized = colored.optimize()
+        self.assertAlmostEqual(optimized.pen_down, colored.pen_down)
+
+    def test_invalid_parameters_and_excessive_tile_counts_are_rejected(self):
+        photo = self.photo("black")
+        for params in ({"spacing": 0}, {"spacing": 1e-6}, {"gap": -1}, {"gap": 100},
+                       {"gamma": 0}, {"blur": -1}, {"threshold": 1}, {"threshold": -1},
+                       {"min_size": -1}, {"downsample": 0}, {"property": "unknown"},
+                       {"gap": float("nan")}, {"spacing": float("inf")}):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                pp.mosaic(photo, **params)
+
+
 class GeometryTests(unittest.TestCase):
     def test_all_methods_make_finite_paths_inside_odd_sized_photo(self):
         photo = pp.Photo(sample_photo(241, 183), verbose=False)
         for fn, args in [(pp.topo_contours, {}), (pp.channel_lines, {"min_span": 0}),
                          (pp.ridgelines, {}), (pp.crosshatch, {}), (pp.circle_halftone, {}),
                          (pp.circle_scribble, {}), (pp.terrain_3d, {}), (pp.terrain_3d, {"style": "city"}),
-                         (pp.point_art, {}), (pp.voronoi_stipple, {})]:
+                         (pp.point_art, {}), (pp.voronoi_stipple, {}), (pp.trace_lines, {}), (pp.mosaic, {})]:
             with self.subTest(method=fn.__name__):
                 drawing = fn(photo, **args)
                 self.assertGreater(len(drawing), 0)
@@ -42,7 +376,7 @@ class GeometryTests(unittest.TestCase):
                 photo = pp.Photo(Image.new("RGB", size, (value,) * 3), verbose=False)
                 for fn in (pp.topo_contours, pp.channel_lines, pp.ridgelines, pp.crosshatch,
                            pp.circle_halftone, pp.circle_scribble, pp.terrain_3d, pp.point_art,
-                           pp.voronoi_stipple):
+                           pp.voronoi_stipple, pp.trace_lines, pp.mosaic):
                     with self.subTest(size=size, value=value, method=fn.__name__):
                         drawing = fn(photo, downsample=8)
                         for path in drawing.paths:
@@ -416,11 +750,39 @@ class PointArtTests(unittest.TestCase):
 
     def test_invalid_point_settings_raise_clear_errors(self):
         photo = pp.Photo(sample_photo(), verbose=False)
-        for params in ({'spacing': 0}, {'density': -1}, {'density': 2}, {'jitter': 2}, {'gamma': 0},
+        for params in ({'spacing': 0}, {'density': -1}, {'density': 8.1}, {'jitter': 2}, {'gamma': 0},
                        {'blur': -1}, {'threshold': 1}, {'seed': -1}, {'seed': 1.5}, {'downsample': 0},
                        {'spacing': float('nan')}, {'seed': float('inf')}, {'property': 'bad'}):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 pp.point_art(photo, **params)
+
+    def test_density_above_one_adds_dots_without_flattening_tone_differences(self):
+        pixels = np.full((240, 360), 255, dtype='uint8')
+        pixels[:, :120] = 0
+        pixels[:, 120:240] = 128
+        photo = pp.Photo(Image.fromarray(pixels), verbose=False)
+        photo.bw = Image.fromarray(pixels)
+        counts = []
+        for density in (1, 4, 8):
+            drawing = pp.point_art(photo, spacing=4, density=density, blur=0, downsample=1,
+                                   threshold=0, property='darkness')
+            points = np.concatenate(drawing.paths)
+            dark = (points[:, 0] < 119).sum()
+            middle = ((points[:, 0] >= 121) & (points[:, 0] < 239)).sum()
+            self.assertGreater(dark, 1.8 * middle)
+            self.assertLess(dark, 2.2 * middle)
+            self.assertFalse((points[:, 0] >= 241).any())
+            counts.append(len(drawing))
+        self.assertAlmostEqual(counts[1] / counts[0], 4, delta=.2)
+        self.assertAlmostEqual(counts[2] / counts[0], 8, delta=.4)
+        dense = pp.point_art(photo, density=4, seed=13)
+        repeated = pp.point_art(photo, density=4, seed=13)
+        np.testing.assert_array_equal(np.concatenate(dense.paths), np.concatenate(repeated.paths))
+
+    def test_extreme_candidate_counts_fail_before_allocating_a_grid(self):
+        photo = pp.Photo(sample_photo(), verbose=False)
+        with self.assertRaisesRegex(ValueError, '4 million'):
+            pp.point_art(photo, spacing=.01, density=8)
 
 
 class VoronoiStippleTests(unittest.TestCase):
@@ -473,13 +835,68 @@ class VoronoiStippleTests(unittest.TestCase):
     def test_blank_tiny_and_invalid_inputs(self):
         white = pp.Photo(Image.new('RGB', (2, 2), 'white'), verbose=False)
         self.assertEqual(len(pp.voronoi_stipple(white, property='darkness')), 0)
-        self.assertEqual(len(pp.voronoi_stipple(white, property='brightness', n_points=100)), 4)
+        dense = pp.voronoi_stipple(white, property='brightness', n_points=100)
+        self.assertEqual(len(dense), 100)
+        self.assertEqual(len(np.unique(np.concatenate(dense.paths), axis=0)), 100)
         for params in ({'n_points': 0}, {'n_points': 1.5}, {'iterations': -1}, {'iterations': 2.5},
+                       {'n_points': 100001},
                        {'gamma': 0}, {'blur': -1}, {'threshold': 1}, {'seed': -1},
                        {'seed': 1.5}, {'downsample': 0}, {'n_points': float('nan')},
                        {'iterations': float('inf')}, {'property': 'bad'}):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 pp.voronoi_stipple(white, **params)
+
+    def test_dense_small_and_sparse_images_keep_the_requested_count(self):
+        image = Image.new('RGB', (40, 30), 'white')
+        ImageDraw.Draw(image).rectangle((12, 8, 27, 21), fill='black')
+        photo = pp.Photo(image, verbose=False)
+        drawing = pp.voronoi_stipple(photo, n_points=15000, iterations=4, property='darkness',
+                                    blur=0, downsample=2, threshold=.2)
+        points = np.concatenate(drawing.paths)
+        self.assertEqual(len(points), 15000)
+        self.assertEqual(len(np.unique(points, axis=0)), 15000)
+        self.assertTrue(np.isfinite(points).all())
+        self.assertTrue((points >= [10, 6]).all())
+        self.assertTrue((points <= [29, 23]).all())
+        repeated = pp.voronoi_stipple(photo, n_points=15000, iterations=4, property='darkness',
+                                     blur=0, downsample=2, threshold=.2)
+        np.testing.assert_array_equal(points, np.concatenate(repeated.paths))
+
+    def test_maximum_count_is_supported_and_dense_tones_still_differ(self):
+        pixels = np.full((60, 80), 180, dtype='uint8')
+        pixels[:, :40] = 0
+        photo = pp.Photo(Image.fromarray(pixels), verbose=False)
+        photo.bw = Image.fromarray(pixels)
+        drawing = pp.voronoi_stipple(photo, n_points=100000, iterations=0, property='darkness', blur=0)
+        points = np.concatenate(drawing.paths)
+        self.assertEqual(len(points), 100000)
+        self.assertEqual(len(np.unique(points, axis=0)), 100000)
+        self.assertGreater((points[:, 0] < 39).sum(), 2 * (points[:, 0] >= 41).sum())
+
+
+class StippleContrastTests(unittest.TestCase):
+    def test_denser_presets_put_more_ink_on_the_same_page_at_the_same_dot_size(self):
+        from photo_explorer import METHODS
+        image = Image.new('RGB', (240, 160), 'white')
+        ImageDraw.Draw(image).rectangle((30, 30, 210, 130), fill=(70, 70, 70))
+        photo = pp.Photo(image, verbose=False)
+        photo.bw = image.convert('L')
+        for method, function, previous in (
+                ('points', pp.point_art, dict(spacing=5, density=1)),
+                ('voronoi', pp.voronoi_stipple, dict(n_points=2500, iterations=4))):
+            with self.subTest(method=method):
+                params = {name: spec[1] for name, spec in METHODS[method][2].items()}
+                if method == 'voronoi':
+                    params['iterations'] = 4
+                before = function(photo, property='darkness', **previous)
+                after = function(photo, property='darkness', **params)
+                self.assertGreater(len(after), 3 * len(before))
+                coverage = []
+                for drawing in (before, after):
+                    png = drawing_png(drawing, paper=(120, 80), margin=0, stroke_mm=.45, dpi=100)
+                    gray = np.asarray(Image.open(io.BytesIO(png)).convert('L'), float)
+                    coverage.append(1 - gray.mean() / 255)
+                self.assertGreater(coverage[1], 2.5 * coverage[0])
 
 
 class ColorLayerTests(unittest.TestCase):
@@ -593,7 +1010,7 @@ class ExplorerTests(unittest.TestCase):
 
     def test_switch_methods_and_preset_controls_generate_previews(self):
         ex = self.explorer
-        for method in ("topo", "channels", "ridges", "hatch", "circles", "scribble", "terrain3d", "points", "voronoi"):
+        for method in ("topo", "channels", "ridges", "hatch", "circles", "scribble", "terrain3d", "points", "voronoi", "trace", "mosaic"):
             with self.subTest(method=method):
                 ex.method.value = method
                 ex.preset.value = "Detailed"
@@ -601,6 +1018,119 @@ class ExplorerTests(unittest.TestCase):
                 self.assertGreater(len(ex.drawing), 0, ex.status.value)
                 self.assertTrue(bytes(ex.preview.value).startswith(b"\x89PNG"))
                 self.assertFalse(ex.export_button.disabled)
+
+    def test_mosaic_controls_presets_and_export_are_reproducible(self):
+        ex = self.explorer
+        ex.auto.value = False
+        ex.method.value = "mosaic"
+        self.assertEqual(ex.mosaic_property.layout.display, "")
+        self.assertEqual(ex.circle_options.layout.display, "none")
+        ex.preset.value = "Detailed"
+        self.assertEqual(ex.params["mosaic"]["spacing"].value, 8)
+        ex.mosaic_property.value = "brightness"
+        ex.color_mode.value = "bands"
+        ex.layer_count.value = 4
+        ex.render()
+        self.assertIsNotNone(ex.drawing, ex.status.value)
+        self.assertGreater(len(ex.drawing), 0)
+        folder = ex.export()
+        self.assertIsNotNone(folder, ex.status.value)
+        settings = json.loads((folder / "settings.json").read_text())
+        self.assertEqual(settings["method"], "mosaic")
+        self.assertEqual(settings["parameters"]["property"], "brightness")
+        reproduced = pp.color_layers(pp.mosaic(ex.photo, **settings["parameters"]), ex.photo, **settings["colors"])
+        self.assertEqual(reproduced.to_svg(**settings["page"]), (folder / "drawing.svg").read_text())
+        self.assertEqual((folder / "drawing.png").read_bytes(), drawing_png(ex.drawing, **settings["page"], dpi=180))
+        ex.method.value = "circles"
+        self.assertEqual(ex.mosaic_property.layout.display, "none")
+        self.assertEqual(ex.circle_property.value, "darkness")
+        ex.method.value = "mosaic"
+        self.assertEqual(ex.mosaic_property.value, "brightness")
+        self.assertEqual(ex.params["mosaic"]["spacing"].value, 8)
+        ex.params["mosaic"]["gap"].value = 30
+        self.assertIsNone(ex.drawing)
+        self.assertTrue(ex.export_button.disabled)
+
+    def test_trace_controls_export_and_keep_thin_lines_at_full_resolution(self):
+        ex = self.explorer
+        ex.auto.value = False
+        ex.method.value = "trace"
+        ex.downsample.value = 8
+        image = Image.new("RGBA", (101, 83), (0, 0, 0, 0))
+        ImageDraw.Draw(image).line((10, 40, 90, 40), fill="black", width=1)
+        ex.load(image, name="ink.png")
+        ex.trace_polarity.value = "dark"
+        ex.render()
+        self.assertEqual(len(ex.drawing), 1, ex.status.value)
+        self.assertTrue(ex.downsample.disabled)
+        self.assertEqual(ex.trace_polarity.layout.display, "")
+        self.assertEqual(ex.trace_mode.layout.display, "")
+        self.assertEqual(ex.trace_mode.value, "centerline")
+        folder = ex.export()
+        settings = json.loads((folder / "settings.json").read_text())
+        self.assertEqual(settings["method"], "trace")
+        self.assertEqual(settings["parameters"]["downsample"], 1)
+        self.assertEqual(settings["parameters"]["polarity"], "dark")
+        self.assertEqual(settings["parameters"]["mode"], "centerline")
+        self.assertEqual((folder / "drawing.svg").read_text(), ex.drawing.to_svg(**ex.page_settings()))
+        ex.trace_mode.value = "outline"
+        self.assertIsNone(ex.drawing)
+        ex.render()
+        path, = ex.drawing.paths
+        np.testing.assert_array_equal(path[0], path[-1])
+        self.assertEqual(ex.settings()["parameters"]["mode"], "outline")
+        ex.params["trace"]["threshold"].value = 0.3
+        self.assertIsNone(ex.drawing)
+        ex.method.value = "points"
+        self.assertFalse(ex.downsample.disabled)
+        self.assertEqual(ex.downsample.value, 8)
+        self.assertEqual(ex.trace_polarity.layout.display, "none")
+        self.assertEqual(ex.trace_mode.layout.display, "none")
+
+    def test_original_trace_uses_native_source_and_restores_other_style_settings(self):
+        ex = self.explorer
+        ex.auto.value = False
+        ex.resolution.value = 600
+        ex.brightness.value = .5
+        ex.contrast.value = .5
+        ex.invert_image.value = True
+        ex.color_mode.value = 'bands'
+        ex.ink_color.value = '#ff0000'
+        image = Image.new('RGB', (2201, 1201), 'white')
+        ink = ImageDraw.Draw(image)
+        ink.line((20, 500, 2180, 500), fill='black')
+        ink.line((20, 502, 2180, 502), fill='black')
+        ink.point((10, 10), fill='black')
+        ex.load(image)
+        ex.method.value = 'trace'
+        self.assertTrue(ex.trace_preserve.value)
+        self.assertTrue(ex.resolution.disabled)
+        self.assertEqual(ex.resolution.value, 0)
+        self.assertTrue(ex.preset.disabled)
+        for key in ('despeckle', 'gap_close', 'smooth', 'simplify'):
+            self.assertTrue(ex.params['trace'][key].disabled)
+            self.assertEqual(ex.params['trace'][key].value, 0)
+        ex.render()
+        self.assertEqual((ex.photo.W, ex.photo.H), image.size)
+        self.assertEqual(len(ex.drawing), 3)
+        self.assertEqual(ex.drawing.layer_colors, {'Ink': '#000000'})
+        settings = ex.settings()
+        self.assertEqual(settings['working_size'], 'original')
+        self.assertEqual(settings['adjustments'], dict(brightness=1, contrast=1, invert=False))
+        self.assertTrue(settings['parameters']['preserve'])
+        ex.method.value = 'points'
+        self.assertEqual(ex.resolution.value, 600)
+        self.assertEqual(ex.brightness.value, .5)
+        self.assertEqual(ex.contrast.value, .5)
+        self.assertTrue(ex.invert_image.value)
+        self.assertEqual(ex.color_mode.value, 'bands')
+        self.assertEqual(ex.ink_color.value, '#ff0000')
+        self.assertFalse(ex.resolution.disabled)
+        ex.method.value = 'trace'
+        ex.trace_preserve.value = False
+        self.assertEqual(ex.resolution.value, 600)
+        self.assertFalse(ex.params['trace']['smooth'].disabled)
+        self.assertEqual(ex.params['trace']['smooth'].value, 1)
 
     def test_manual_changes_invalidate_result_until_update(self):
         ex = self.explorer

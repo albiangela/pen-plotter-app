@@ -18,7 +18,9 @@ class FakeDriver:
         self.options = SimpleNamespace()
         self.params = SimpleNamespace(native_res_factor=1016., max_step_dist_lr=.000696,
                                       max_step_dist_hr=.000348, speed_lim_xy_lr=15.,
-                                      speed_lim_xy_hr=8.6979, accel_rate=40., accel_rate_pu=60.)
+                                      speed_lim_xy_hr=8.6979, accel_rate=40., accel_rate_pu=60.,
+                                      x_travel_default=11.81, y_travel_default=8.58,
+                                      x_travel_V3A3=16.93, y_travel_V3A3=11.69)
         self.errors = SimpleNamespace(code=code)
         self.output = output
         self.time_estimate = 4.5
@@ -60,6 +62,59 @@ class AxiDrawJobTests(unittest.TestCase):
         self.assertEqual(result['seconds'], 4.5)
         self.assertTrue(result['simulation'])
         self.assertFalse(list(self.root.iterdir()))
+
+    def test_move_origin_raises_pen_then_walks_only_the_required_delta(self):
+        machine = app.Machine(model='A3', port='chosen-device', distance_scale=1.25,
+                              origin_x_mm=10, origin_y_mm=20, pen_pos_up=25, pen_pos_down=65)
+        self.jobs.move_origin(machine, 15, 12)
+        self.assertEqual([(d.options.manual_cmd, d.options.dist) for d in self.drivers],
+                         [('raise_pen', 0), ('walk_mmx', 5), ('walk_mmy', -8)])
+        for driver in self.drivers:
+            self.assertEqual(driver.options.port, 'chosen-device')
+            self.assertEqual(driver.options.pen_pos_up, 25)
+            self.assertEqual(driver.params.native_res_factor, 1270)
+            self.assertEqual(driver.options.mode, 'manual')
+            self.assertFalse(driver.options.preview)
+            self.assertIsNone(driver.svg)
+        self.assertFalse((self.root / 'jobs').exists())
+        self.jobs.move_origin(machine, 10, 20)
+        self.assertEqual(len(self.drivers), 3)  # Absolute target already reached.
+
+    def test_move_validation_and_raise_failure_prevent_xy_movement(self):
+        for target in ((-1, 0), (0, -1), (300, 0), (0, 218), (None, 0), (True, 0), (float('nan'), 0)):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                self.jobs.move_origin(app.Machine(), *target)
+        self.assertEqual(self.drivers, [])
+        self.code = 101
+        with self.assertRaisesRegex(RuntimeError, 'positioning stopped'):
+            self.jobs.move_origin(app.Machine(), 20, 10)
+        self.assertEqual([d.options.manual_cmd for d in self.drivers], ['raise_pen'])
+
+    def test_offset_page_checks_use_machine_axes_after_portrait_rotation(self):
+        for svg in (SVG, SVG.replace('width="297mm" height="210mm"', 'width="210mm" height="297mm"')):
+            app.validate_svg(svg, app.Machine(model='A3', origin_x_mm=130, origin_y_mm=80))
+            for params in (dict(origin_x_mm=134), dict(origin_y_mm=88)):
+                with self.assertRaisesRegex(ValueError, 'page plus starting offset'):
+                    app.validate_svg(svg, app.Machine(model='A3', **params))
+        for value in (float('inf'), '5', None, True, -1):
+            with self.assertRaises(ValueError):
+                app.Machine(origin_x_mm=value).validate()
+
+    @unittest.skipUnless(importlib.util.find_spec('pyaxidraw'), 'Optional official driver not installed')
+    def test_official_offset_preview_limits_travel_without_translating_the_svg(self):
+        from axidrawinternal import axidraw_conf
+        before = axidraw_conf.x_travel_V3A3
+        with patch('serial.Serial', side_effect=AssertionError('Hardware access forbidden')):
+            driver = app.prepare_driver(SVG, app.Machine(model='A3', origin_x_mm=50, origin_y_mm=30),
+                                        app.official_driver, preview=True)
+            driver.plot_run()
+        self.assertEqual(driver.errors.code, 0)
+        self.assertAlmostEqual(driver.bounds[1][0], before - 50 / 25.4, places=7)
+        self.assertAlmostEqual(driver.bounds[1][1], axidraw_conf.y_travel_V3A3 - 30 / 25.4, places=7)
+        self.assertEqual(axidraw_conf.x_travel_V3A3, before)
+        paths = [path for layer in driver.digest.layers for path in layer.paths]
+        self.assertAlmostEqual(paths[0].subpaths[0][0][0] * 25.4, 20, places=5)
+        self.assertAlmostEqual(paths[0].subpaths[0][0][1] * 25.4, 20, places=5)
 
     def test_pause_home_and_resume_use_frozen_settings_and_latest_svg(self):
         machine = app.Machine(model='A3', port='chosen-device', pen_pos_up=65, pen_pos_down=25)

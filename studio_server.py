@@ -89,6 +89,8 @@ class Studio:
         self.state_file = self.directory / 'studio-current.json'
         self.project_file = self.directory / 'studio-project.json'
         self.calibration_file = self.directory / 'distance-calibration.json'
+        self.positions_file = self.directory / 'starting-positions.json'
+        self.positions = json.loads(self.positions_file.read_text(encoding='utf-8')) if self.positions_file.exists() else {}
         self.distance_scales = json.loads(self.calibration_file.read_text(encoding='utf-8')) if self.calibration_file.exists() else {}
         for scale in self.distance_scales.values():
             Machine(distance_scale=scale).validate()
@@ -105,6 +107,32 @@ class Studio:
                 else:
                     item['status'] = self.current['status'] = 'interrupted'
                     self._persist()
+        # A browser reload retains the reference. After a helper restart, an idle
+        # carriage may have moved or lost power; only a saved active job can continue.
+        for port, position in self.positions.items():
+            if not (self.current and self.current['status'] in ('awaiting_pen', 'homed')
+                    and self.current['machine']['port'] == port):
+                position['known'] = False
+        self._save_positions()
+
+    def _save_positions(self):
+        atomic_text(self.positions_file, json.dumps(self.positions, indent=2))
+
+    def _set_position(self, machine, *, known):
+        self.positions[machine.port] = dict(model=machine.model, distance_scale=machine.distance_scale,
+            x_mm=machine.origin_x_mm, y_mm=machine.origin_y_mm, known=known, revision=uuid.uuid4().hex)
+        self._save_positions()
+
+    def _check_position(self, machine):
+        position = self.positions.get(machine.port)
+        if position is None and not (machine.origin_x_mm or machine.origin_y_mm):
+            return  # Existing home-based workflows do not require manual positioning.
+        if (not position or not position['known'] or position['model'] != machine.model
+                or position['distance_scale'] != machine.distance_scale):
+            raise RuntimeError('Starting position is unknown for this setup. Place the carriage at machine home and set zero.')
+        if (abs(position['x_mm'] - machine.origin_x_mm) > .000001
+                or abs(position['y_mm'] - machine.origin_y_mm) > .000001):
+            raise RuntimeError('Move the pen to the drawing’s saved starting offset before sending or starting this job.')
 
     def _persist(self):
         atomic_text(self.state_file, json.dumps(self.current, indent=2))
@@ -120,6 +148,13 @@ class Studio:
     def state(self):
         info = self.devices()
         with self.lock:
+            connected = {port['path'] for port in info['ports']}
+            lost = [port for port, position in self.positions.items() if position['known'] and port not in connected]
+            for port in lost:
+                self.positions[port]['known'] = False
+                self.positions[port]['revision'] = uuid.uuid4().hex
+            if lost:
+                self._save_positions()
             current = None
             if self.current:
                 current = {k: v for k, v in self.current.items() if k != 'passes'}
@@ -129,6 +164,7 @@ class Studio:
             return json.loads(json.dumps(dict(**info, busy=self.busy, operation=self.operation,
                                              pause_requested=self.pause_event.is_set() and self.busy,
                                              distance_scales=self.distance_scales,
+                                             positions=self.positions,
                                              current=current, estimation=self.estimation, error=self.error)))
 
     def _idle(self):
@@ -167,10 +203,46 @@ class Studio:
             if self.current and self.current['status'] in ACTIVE:
                 raise RuntimeError('Finish or clear the current job before changing distance calibration.')
             machine = self._resolve_device(machine)
+            position = self.positions.get(machine.port)
+            if position and (not position['known'] or position['x_mm'] or position['y_mm']):
+                raise RuntimeError('Return the carriage to zero before changing distance calibration.')
             scales = {**self.distance_scales, machine.port: machine.distance_scale}
             atomic_text(self.calibration_file, json.dumps(scales, indent=2))
             self.distance_scales = scales
+            if position:
+                self._set_position(Machine(**{**asdict(machine), 'origin_x_mm': 0, 'origin_y_mm': 0}), known=True)
             self.error = None
+
+    def position(self, data, *, reference=False):
+        machine = Machine(**data.get('machine', {}))
+        machine.validate()
+        with self.lock:
+            self._idle()
+            if self.current and self.current['status'] in ACTIVE:
+                raise RuntimeError('Finish or clear the current job before moving its starting point.')
+            machine = self._resolve_device(machine)
+            if reference:
+                if data.get('at_home') is not True:
+                    raise ValueError('Confirm that the carriage is physically at the machine home corner.')
+                self._set_position(Machine(**{**asdict(machine), 'origin_x_mm': 0, 'origin_y_mm': 0}), known=True)
+                self.error = None
+                return
+            self._check_position(machine)
+            current = self.positions.get(machine.port)
+            if not current or data.get('revision') != current['revision']:
+                raise RuntimeError('The starting position changed. Refresh its coordinates before moving again.')
+            target = Machine(**{**asdict(machine), 'origin_x_mm': data.get('x_mm'), 'origin_y_mm': data.get('y_mm')})
+            target.validate()
+            if (target.origin_x_mm, target.origin_y_mm) == (machine.origin_x_mm, machine.origin_y_mm):
+                return
+            # Persist uncertainty before movement: a crash or partial two-axis move
+            # must never be treated as an accurately reached target.
+            self._set_position(machine, known=False)
+            def work():
+                self.jobs.move_origin(machine, target.origin_x_mm, target.origin_y_mm)
+                with self.lock:
+                    self._set_position(target, known=True)
+            self._launch('position', work)
 
     def _launch(self, operation, work):
         self._idle()
@@ -209,6 +281,7 @@ class Studio:
             if self.current and self.current['status'] != 'completed':
                 raise RuntimeError('Finish or clear the current job before sending another drawing.')
             machine = self._resolve_device(machine)
+            self._check_position(machine)
             self.current = dict(id=uuid.uuid4().hex[:12], title=title, machine=asdict(machine),
                                 index=0, status='awaiting_pen', passes=passes)
             if data.get('source') != 'selection':
@@ -228,6 +301,9 @@ class Studio:
             self.current['status'] = 'awaiting_pen'
         else:
             self.current['status'] = status
+        machine = Machine(**self.current['machine'])
+        if machine.port in self.positions or machine.origin_x_mm or machine.origin_y_mm:
+            self._set_position(machine, known=status in ('completed', 'homed'))
         self._persist()
 
     def run_pass(self, queue_id, action='plot', *, pass_index):
@@ -241,9 +317,13 @@ class Studio:
             if action not in allowed or self.current['status'] not in allowed[action]:
                 raise RuntimeError('That action is not available in the current job state.')
             machine = self._resolve_device(Machine(**self.current['machine']))
+            if action == 'plot':
+                self._check_position(machine)
             item = dict(self.current['passes'][self.current['index']])
             self.current['status'] = 'running'
             self._persist()
+            if machine.port in self.positions or machine.origin_x_mm or machine.origin_y_mm:
+                self._set_position(machine, known=False)
             def work():
                 finished = threading.Event()
                 heartbeat = None
@@ -379,6 +459,8 @@ class Handler(BaseHTTPRequestHandler):
                 studio.prepare(data)
             elif action == '/api/calibration':
                 studio.calibrate(data)
+            elif action in ('/api/position', '/api/position-zero'):
+                studio.position(data, reference=action == '/api/position-zero')
             elif action in ('/api/start', '/api/resume', '/api/home'):
                 studio.run_pass(data.get('id'), {'/api/start': 'plot', '/api/resume': 'resume', '/api/home': 'home'}[action], pass_index=data.get('index'))
             elif action == '/api/pause':

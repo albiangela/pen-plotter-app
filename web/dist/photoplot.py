@@ -13,7 +13,8 @@ photoplot: turn photos into pen-plotter line drawings and send them to an AxiDra
     plotter.plot(drawing, paper="A4")               # press the AxiDraw button (or Ctrl-C) to pause
     plotter.resume()                                # continue a paused plot
 
-All drawing functions return a Drawing: a list of polylines or single points in pixel units
+Drawing functions return a Drawing: polylines or single points in pixel units;
+trace_bitmap returns a BitmapDrawing retaining Potrace's cubic Bézier curves
 (photo coordinates, or a projected canvas for 3D views). Paper size, margins and orientation are only applied when saving
 an SVG or plotting, so the same drawing can go on any paper.
 """
@@ -30,7 +31,8 @@ from matplotlib.figure import Figure
 import numpy as np
 from PIL import Image, ImageOps
 from scipy.interpolate import CubicSpline
-from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates, sobel
+from scipy.ndimage import (binary_closing, correlate, gaussian_filter, gaussian_filter1d,
+                           label, map_coordinates, sobel)
 from scipy.spatial import cKDTree
 
 # Portrait sizes in mm.
@@ -58,6 +60,15 @@ MODELS = {"V3": 1, "A4": 1, "SE/A4": 1, "A3": 2, "SE/A3": 2, "XLX": 3, "MiniKit"
 # Photo: loading and deciding what to trace
 # --------------------------------------------------------------------------------------
 
+def _paper_rgb(image):
+    """Apply camera orientation and place transparent drawings on white paper."""
+    image = ImageOps.exif_transpose(image)
+    if "A" in image.getbands() or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        return Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
+    return image.convert("RGB")
+
+
 class Photo:
     """
     A photo plus automatic choices for the line drawings:
@@ -75,11 +86,13 @@ class Photo:
         # PIL images let notebook uploads and adjusted previews stay in memory.
         if isinstance(path, Image.Image):
             self.path = Path(name or "photo")
-            self.img = ImageOps.exif_transpose(path).convert("RGB")
+            self.trace_image = ImageOps.exif_transpose(path).copy()
+            self.img = _paper_rgb(path)
         else:
             self.path = Path(path)
             with Image.open(self.path) as source:
-                self.img = ImageOps.exif_transpose(source).convert("RGB")
+                self.trace_image = ImageOps.exif_transpose(source).copy()
+                self.img = _paper_rgb(source)
         self.W, self.H = self.img.size
         if min(self.W, self.H) < 2:
             raise ValueError("Photos must be at least 2 pixels wide and high.")
@@ -358,6 +371,105 @@ class Drawing:
                     travel_mm=round(sum(p['travel_mm'] for p in passes), 3))
 
 
+class BitmapDrawing(Drawing):
+    """Closed Potrace Béziers. Samples serve travel estimates; SVG keeps the curves."""
+
+    def __init__(self, curves, width, height, name='bitmap', *, filled=True, ink='#000000'):
+        from matplotlib.path import Path as MplPath
+        self.curves = list(curves)
+        self.filled, self.ink = filled, to_hex(ink)
+        paths = []
+        for vertices, codes in self.curves:
+            # Adaptive subdivision is only for distance estimates and selection stats.
+            # No sampled vertex is used to write the SVG or raster preview.
+            polygons = MplPath(vertices, codes).to_polygons(closed_only=False)
+            paths.extend(polygons)
+        super().__init__(paths, width, height, name, layer_colors={'Ink': self.ink})
+
+    def select_layers(self, names):
+        return BitmapDrawing(self.curves if 'Ink' in names else [], self.width, self.height,
+                             self.name, filled=self.filled, ink=self.ink)
+
+    def recolor(self, ink):
+        return BitmapDrawing(self.curves, self.width, self.height, self.name, filled=self.filled, ink=ink)
+
+    def optimize(self):
+        # Preserve Potrace contour order and winding, including nested holes.
+        return self
+
+    def paint(self, ax, scale=1, offset=(0, 0), linewidth=.8):
+        from matplotlib.path import Path as MplPath
+        from matplotlib.patches import PathPatch
+        if not self.curves:
+            return
+        vertices = np.concatenate([p * scale + offset for p, _ in self.curves])
+        codes = np.concatenate([c for _, c in self.curves])
+        ax.add_patch(PathPatch(MplPath(vertices, codes), facecolor=self.ink if self.filled else 'none',
+                               edgecolor='none' if self.filled else self.ink, linewidth=linewidth,
+                               capstyle='round', joinstyle='round'))
+
+    def figure(self, lw=.8, background=None, dpi=200):
+        fig = plt.figure(figsize=(self.width / dpi, self.height / dpi), dpi=dpi)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.axis('off')
+        if background is not None:
+            ax.imshow(background, extent=(0, self.width, self.height, 0))
+        self.paint(ax, linewidth=lw)
+        ax.set_xlim(0, self.width)
+        ax.set_ylim(self.height, 0)
+        return fig
+
+    def to_svg(self, paper='A4', margin=15, orientation='auto', stroke_mm=.3):
+        pw, ph, scale, ox, oy = self.page_layout(paper, margin, orientation)
+        paths = []
+        for vertices, codes in self.curves:
+            points, commands, i = vertices * scale + [ox, oy], [], 0
+            while i < len(codes):
+                code = codes[i]
+                if code == 79:
+                    commands.append('Z')
+                    i += 1
+                    continue
+                count, command = (3, 'C') if code == 4 else (1, 'M' if code == 1 else 'L')
+                commands.append(command + ' '.join(f'{x:.6f},{y:.6f}' for x, y in points[i:i+count]))
+                i += count
+            paths.append(' '.join(commands))
+        lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+                 f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="{pw:g}mm" height="{ph:g}mm" viewBox="0 0 {pw:g} {ph:g}">',
+                 '<g id="layer-1" inkscape:groupmode="layer" inkscape:label="Ink">']
+        if self.filled and paths:
+            # One compound path retains the winding of holes, as in Inkscape.
+            lines.append(f'<path fill="{self.ink}" fill-rule="nonzero" stroke="none" d="{" ".join(paths)}"/>')
+        elif paths:
+            lines.extend(f'<path fill="none" stroke="{self.ink}" stroke-width="{stroke_mm:g}" stroke-linejoin="round" stroke-linecap="round" d="{d}"/>' for d in paths)
+        return '\n'.join(lines + ['</g>', '</svg>'])
+
+
+def trace_bitmap(photo, cutoff=.45, speckles=2, corners=1., optimize=.2,
+                 optimize_curves=True, invert=False, output='filled', downsample=1):
+    """Inkscape-style Brightness cutoff using Potrace, at original resolution.
+
+    Higher cutoff includes lighter pixels. Speckles is Potrace's largest ignored
+    area; 0 keeps single pixels. Corners and optimize map to alphamax/opttolerance.
+    Filled SVG retains the original ink shape; a physical pen follows its boundaries.
+    Output 'paths' previews those same curves with the chosen pen width.
+    """
+    from potrace_backend import brightness_mask, trace
+    if (not np.isfinite([cutoff, speckles, corners, optimize]).all()
+            or not 0 <= cutoff <= 1 or speckles < 0 or int(speckles) != speckles
+            or not 0 <= corners <= 1.3334 or optimize < 0
+            or output not in ('filled', 'paths')
+            or not isinstance(invert, (bool, np.bool_))
+            or not isinstance(optimize_curves, (bool, np.bool_))):
+        raise ValueError('Use cutoff 0–1, whole nonnegative speckles, corners 0–1.3333, '
+                         'nonnegative optimization, and filled or paths output.')
+    mask = brightness_mask(getattr(photo, 'trace_image', photo.img), cutoff)
+    if invert:
+        mask = ~mask
+    curves = trace(mask, speckles, corners, optimize_curves, optimize)
+    return BitmapDrawing(curves, photo.W, photo.H, f'{photo.name}_bitmap', filled=output == 'filled')
+
+
 def pen_change_instructions(plan):
     """Operator instructions accompanying an exported, ordered set of SVGs."""
     lines = ['PHOTO / INK — PEN ORDER', '',
@@ -381,6 +493,217 @@ def pen_change_instructions(plan):
 # --------------------------------------------------------------------------------------
 # Drawing styles
 # --------------------------------------------------------------------------------------
+
+def _thin_ink(mask):
+    """Topology-preserving, two-pass thinning to one-pixel-wide ink strokes."""
+    ink = np.pad(mask.astype(np.uint8), 1)
+    codes = np.arange(256)[:, None]
+    neighbors = (codes & (1 << np.arange(8))) != 0  # N, NE, E, SE, S, SW, W, NW
+    count = neighbors.sum(axis=1)
+    transitions = (~neighbors & np.roll(neighbors, -1, axis=1)).sum(axis=1)
+    north, east, south, west = neighbors[:, ::2].T
+    removable = (count >= 2) & (count <= 6) & (transitions == 1)
+    tables = (removable & ~(north & east & south) & ~(east & south & west),
+              removable & ~(north & east & west) & ~(north & south & west))
+    weights = np.array([[128, 1, 2], [64, 0, 4], [32, 16, 8]], dtype=np.uint8)
+    while True:
+        changed = False
+        for table in tables:
+            remove = (ink != 0) & table[correlate(ink, weights, mode="constant")]
+            if remove.any():
+                ink[remove] = 0
+                changed = True
+        if not changed:
+            return ink[1:-1, 1:-1].astype(bool)
+
+
+def _ink_paths(skeleton):
+    """Walk every skeleton edge once, splitting strokes at junctions and gaps."""
+    height, width = skeleton.shape
+    graph = {int(i): [] for i in np.flatnonzero(skeleton)}
+    for node in graph:
+        y, x = divmod(node, width)
+        for dx, dy in ((1, 0), (0, 1), (1, 1), (-1, 1)):
+            if not (0 <= x + dx < width and y + dy < height):
+                continue
+            other = node + dy * width + dx
+            if other not in graph:
+                continue
+            # A diagonal beside an orthogonal connection is a shortcut, not a branch.
+            if dx and dy and (node + dx in graph or node + dy * width in graph):
+                continue
+            graph[node].append(other)
+            graph[other].append(node)
+
+    visited = set()
+    paths = []
+
+    def walk(start, neighbor):
+        path = [start]
+        previous, current = start, neighbor
+        while True:
+            visited.add((min(previous, current), max(previous, current)))
+            path.append(current)
+            if current == start or len(graph[current]) != 2:
+                break
+            following = next(n for n in graph[current] if n != previous)
+            previous, current = current, following
+        paths.append(np.array([(node % width, node // width) for node in path], dtype=float))
+
+    for node, neighbors in graph.items():
+        if not neighbors:
+            paths.append(np.array([[node % width, node // width]], dtype=float))
+        elif len(neighbors) != 2:
+            for other in neighbors:
+                if (min(node, other), max(node, other)) not in visited:
+                    walk(node, other)
+    # Components without endpoints are closed loops.
+    for node, neighbors in graph.items():
+        for other in neighbors:
+            if (min(node, other), max(node, other)) not in visited:
+                walk(node, other)
+    return paths
+
+
+def _simplify_ink(path, tolerance):
+    """Iterative Ramer-Douglas-Peucker simplification; preserve loop closure."""
+    if tolerance == 0 or len(path) < 3:
+        return path
+    if np.array_equal(path[0], path[-1]):
+        split = int(np.argmax(np.linalg.norm(path - path[0], axis=1)))
+        # A small loop must not collapse into an out-and-back segment.
+        tolerance = min(tolerance, np.linalg.norm(path[split] - path[0]) / 4)
+        return np.concatenate((_simplify_ink(path[:split + 1], tolerance)[:-1],
+                               _simplify_ink(path[split:], tolerance)))
+    keep = {0, len(path) - 1}
+    pending = [(0, len(path) - 1)]
+    while pending:
+        first, last = pending.pop()
+        if last - first < 2:
+            continue
+        delta = path[last] - path[first]
+        points = path[first + 1:last] - path[first]
+        length2 = float(delta @ delta)
+        fraction = np.clip(points @ delta / length2, 0, 1) if length2 else np.zeros(len(points))
+        distances = np.linalg.norm(points - fraction[:, None] * delta, axis=1)
+        index = int(np.argmax(distances))
+        if distances[index] > tolerance:
+            split = first + 1 + index
+            keep.add(split)
+            pending.extend(((first, split), (split, last)))
+    return path[sorted(keep)]
+
+
+def original_trace_settings(settings):
+    """Use the original black ink consistently in notebook, browser and exports."""
+    if settings['method'] == 'bitmap':
+        return {**settings, 'working_size': 'original',
+                'adjustments': dict(brightness=1, contrast=1, invert=False),
+                'parameters': {**settings['parameters'], 'downsample': 1},
+                'colors': dict(mode='single', ink='#000000')}
+    if settings["method"] != "trace" or not settings["parameters"].get("preserve", False):
+        return settings
+    return {**settings, "working_size": "original",
+            "adjustments": dict(brightness=1, contrast=1, invert=False),
+            "parameters": {**settings["parameters"], "polarity": "dark", "downsample": 1,
+                           "despeckle": 0, "gap_close": 0, "smooth": 0, "simplify": 0},
+            "colors": dict(mode="single", ink="#000000")}
+
+
+def trace_lines(photo, threshold=0.5, despeckle=6, gap_close=0, simplify=0.6,
+                smooth=1.0, polarity="auto", downsample=1, mode="centerline", preserve=False):
+    """Vectorize a bitmap as ink centerlines or closed ink outlines.
+
+    Threshold is minimum ink strength (0..1); lower it to include faint marks.
+    Despeckle removes connected ink islands smaller than this area in working pixels.
+    Gap closing is an optional morphological closing radius in sampled pixels.
+    Smooth softens pixel stair steps; simplify bounds deviation from that smoothed path.
+    Both use working pixels. Centerline follows strokes once, preserving junctions.
+    Outline follows both sides of ink, preserving holes and closing border shapes.
+    Outlines are unfilled pen paths; stroke width is set on export. These are sampled
+    vector paths, not Inkscape's Potrace Bezier curves. A scan does not retain pen order.
+    Preserve uses dark ink at native resolution, without removing small marks, closing
+    gaps, smoothing, or simplification. Centerline still reduces thick ink to pen paths;
+    it cannot retain the scan's varying stroke widths with one fixed-width pen.
+    """
+    if not isinstance(preserve, (bool, np.bool_)):
+        raise ValueError("Preserve original lines must be true or false.")
+    if preserve:
+        despeckle = gap_close = smooth = simplify = 0
+        downsample, polarity = 1, "dark"
+    if (not np.isfinite([threshold, despeckle, gap_close, simplify, smooth, downsample]).all()
+            or not 0 < threshold < 1 or despeckle < 0 or int(despeckle) != despeckle
+            or not 0 <= gap_close <= 5 or int(gap_close) != gap_close
+            or simplify < 0 or smooth < 0 or downsample < 1):
+        raise ValueError("Trace needs a cutoff between 0 and 1, nonnegative speckle area, smoothing and simplification, "
+                         "a whole gap radius from 0 to 5, and downsample at least 1.")
+    if polarity not in ("auto", "dark", "bright"):
+        raise ValueError("Trace ink must be auto, dark, or bright.")
+    if mode not in ("centerline", "outline"):
+        raise ValueError("Trace mode must be centerline or outline.")
+    gray = np.asarray(photo.img.convert("L").resize(photo.sample_size(downsample), Image.Resampling.LANCZOS), float) / 255
+    if np.ptp(gray) < 1e-6 and (mode == "centerline" or polarity == "auto"):
+        return Drawing([], photo.W, photo.H, f"{photo.name}_trace")
+    if polarity == "auto":
+        border = np.concatenate((gray[0], gray[-1], gray[:, 0], gray[:, -1]))
+        polarity = "dark" if np.median(border) >= 0.5 else "bright"
+    ink = (1 - gray if polarity == "dark" else gray) >= threshold
+    scale = _pixel_scale(photo, ink)
+    # Remove dust before closing so isolated specks cannot be joined to a real stroke.
+    if despeckle:
+        components, _ = label(ink, structure=np.ones((3, 3)))
+        areas = np.bincount(components.ravel()) * float(np.prod(scale))
+        keep = areas >= despeckle
+        keep[0] = False
+        ink = keep[components]
+    if gap_close:
+        radius = int(gap_close)
+        padded = np.pad(ink, radius + 1)
+        padded = binary_closing(padded, structure=np.ones((3, 3)), iterations=radius)
+        ink = padded[radius + 1:-radius - 1, radius + 1:-radius - 1]
+    if mode == "outline":
+        # A white border makes every silhouette (including cropped ink) a closed
+        # contour. Inner contours retain holes without joining them to outer ones.
+        raw_paths = [np.clip(path - 1, [0, 0], np.array(ink.shape[::-1]) - 1)
+                     for path in _contour_segments(np.pad(ink, 1).astype(float), [0.5])]
+        # Clipping at the image boundary can create repeated consecutive vertices.
+        raw_paths = [path[np.r_[True, np.any(np.diff(path, axis=0) != 0, axis=1)]]
+                     for path in raw_paths]
+    else:
+        skeleton = _thin_ink(ink)
+        if preserve and ink.any():
+            # Thinning can consume a tiny solid island (notably a 2×2 dot).
+            # Retain one source-ink pixel for every otherwise lost component.
+            islands, count = label(ink, structure=np.ones((3, 3)))
+            represented = np.zeros(count + 1, dtype=bool)
+            represented[islands[skeleton]] = True
+            represented[0] = True
+            if not represented.all():
+                ys, xs = np.nonzero(~represented[islands])
+                _, first = np.unique(islands[ys, xs], return_index=True)
+                skeleton[ys[first], xs[first]] = True
+        raw_paths = _ink_paths(skeleton)
+    paths = []
+    for path in raw_paths:
+        path *= scale
+        if smooth and len(path) > 2:
+            # Keep junctions/endpoints fixed so independently smoothed branches still meet.
+            closed = np.array_equal(path[0], path[-1])
+            points = path[:-1] if closed else path
+            sample_step = np.linalg.norm(np.diff(path, axis=0), axis=1).mean()
+            softened = gaussian_filter1d(points, smooth / sample_step, axis=0,
+                                         mode="wrap" if closed else "nearest")
+            if closed:
+                # The start of a loop can also be the junction of an attached branch.
+                if mode == "centerline":
+                    softened[0] = path[0]
+                path = np.vstack((softened, softened[0]))
+            else:
+                softened[[0, -1]] = path[[0, -1]]
+                path = softened
+        paths.append(_simplify_ink(path, simplify))
+    return Drawing(paths, photo.W, photo.H, f"{photo.name}_trace")
+
 
 def topo_contours(photo, n_levels=18, sigma=14, downsample=4, optimize=True):
     """Topographic-map lines: brightness as height, percentile-spaced iso-lines."""
@@ -746,6 +1069,8 @@ def color_layers(drawing, photo, mode="subject", source="auto", threshold=0.15, 
         raise ValueError("Use a threshold in [0, 1] and 2–4 tone layers.")
     n_layers = int(n_layers)
     if mode == "single":
+        if isinstance(drawing, BitmapDrawing):
+            return drawing.recolor(ink)
         return Drawing(drawing.paths, drawing.width, drawing.height, drawing.name,
                        source_paths=drawing.source_paths, layer_colors={"Ink": ink})
     names = ["Background", "Subject"] if mode == "subject" else [f"Tone {i + 1}" for i in range(n_layers)]
@@ -806,25 +1131,29 @@ def point_art(photo, spacing=5, density=1.0, jitter=0.9, gamma=1.0, blur=1.0,
               threshold=0.03, seed=7, property="auto", downsample=2):
     """Stipple the photo with separate, fixed-size points, never joined by lines.
 
-    One candidate is sampled in each spacing-sized cell. Its probability of
-    receiving a dot follows the selected image property, gamma, and density.
+    At density <= 1, each spacing-sized cell has one candidate whose acceptance
+    follows tone, gamma, and density. Above 1, density creates more candidates
+    (spacing / sqrt(density)) while preserving the tone acceptance curve.
     Jitter (0–1) scatters candidates within their cells; seed is repeatable.
     Auto selects brightness on dark image borders and darkness on light ones.
     Spacing is in photo pixels, blur in downsampled pixels. Dot diameter is set
     by stroke_mm when exporting, or lw when calling Drawing.preview().
     """
     values = (spacing, density, jitter, gamma, blur, threshold, seed, downsample)
-    if (not np.isfinite(values).all() or spacing <= 0 or not 0 <= density <= 1
+    if (not np.isfinite(values).all() or spacing <= 0 or not 0 <= density <= 8
             or not 0 <= jitter <= 1 or gamma <= 0 or blur < 0 or not 0 <= threshold < 1
             or seed < 0 or int(seed) != seed or downsample <= 0):
-        raise ValueError("Use positive spacing/gamma/downsample, density and jitter in [0, 1], "
+        raise ValueError("Use positive spacing/gamma/downsample, density in [0, 8], jitter in [0, 1], "
                          "nonnegative blur, threshold in [0, 1), and a nonnegative integer seed.")
     if property == "auto":
         gray = np.asarray(photo.bw, float) / 255
         border = np.concatenate([gray[0], gray[-1], gray[:, 0], gray[:, -1]])
         property = "brightness" if np.median(border) < 0.5 else "darkness"
     field = _property_map(photo, property, blur, downsample)
-    nx, ny = max(1, int(photo.W / spacing)), max(1, int(photo.H / spacing))
+    candidate_spacing = spacing / np.sqrt(max(1, density))
+    nx, ny = max(1, int(photo.W / candidate_spacing)), max(1, int(photo.H / candidate_spacing))
+    if nx * ny > 4_000_000:
+        raise ValueError("This combination creates over 4 million possible dots. Increase Dot spacing or lower Dot density.")
     cell = np.array([photo.W / nx, photo.H / ny])
     x, y = np.meshgrid(np.arange(nx) + 0.5, np.arange(ny) + 0.5)
     rng = np.random.default_rng(int(seed))
@@ -833,7 +1162,7 @@ def point_art(photo, spacing=5, density=1.0, jitter=0.9, gamma=1.0, blur=1.0,
     values = map_coordinates(field, (centers / _pixel_scale(photo, field))[:, ::-1].T,
                              order=1, mode="nearest")
     strength = np.clip((values - threshold) / (1 - threshold), 0, 1)
-    kept = rng.random(len(centers)) < density * strength ** gamma
+    kept = rng.random(len(centers)) < min(1, density) * strength ** gamma
     centers = centers[kept]
     # Serpentine order reduces travel without ever connecting the dots.
     rows = np.floor(centers[:, 1] / cell[1]).astype(int)
@@ -850,16 +1179,17 @@ def voronoi_stipple(photo, n_points=2500, iterations=15, gamma=1.0, blur=1.0,
     then moves each dot to its cell's weighted centroid. Squared tone weights
     encourage dot density to follow the selected image property. The seed
     fixes the initial weighted sample; iterations=0 returns that arrangement.
-    n_points is capped by the number of nonzero samples, and blank tones
-    return no dots. The integration grid is limited to 600 pixels along its
-    longest side for predictable notebook/browser memory use. Downsample
-    can reduce it further. Dot diameter is controlled by export stroke_mm.
+    Blank tones return no dots. The tone grid is limited to 600 pixels along
+    its longest side; downsample can reduce it further. For dense drawings,
+    subdivide its nonzero cells to provide at least eight integration samples
+    per requested dot. This supports up to 100,000 dots even on small images,
+    without inventing image detail. Dot diameter is controlled by export stroke_mm.
     """
     values = (n_points, iterations, gamma, blur, threshold, seed, downsample)
-    if (not np.isfinite(values).all() or n_points < 1 or int(n_points) != n_points
+    if (not np.isfinite(values).all() or not 1 <= n_points <= 100_000 or int(n_points) != n_points
             or iterations < 0 or int(iterations) != iterations or gamma <= 0 or blur < 0
             or not 0 <= threshold < 1 or seed < 0 or int(seed) != seed or downsample <= 0):
-        raise ValueError("Use a positive integer dot count, nonnegative integer iterations/seed, "
+        raise ValueError("Use an integer dot count from 1 to 100,000, nonnegative integer iterations/seed, "
                          "positive gamma/downsample, nonnegative blur, and threshold in [0, 1).")
     if property == "auto":
         gray = np.asarray(photo.bw, float) / 255
@@ -875,12 +1205,35 @@ def voronoi_stipple(photo, n_points=2500, iterations=15, gamma=1.0, blur=1.0,
     strength /= maximum
     weights = strength ** 2
     ys, xs = np.nonzero(weights > 0)
-    samples = np.column_stack([xs, ys]) * _pixel_scale(photo, field)
-    weights = weights[ys, xs]
-    probability = strength[ys, xs]
+    rng = np.random.default_rng(int(seed))
+    subdivisions = max(1, int(np.ceil(np.sqrt(8 * n_points / len(xs)))))
+    if subdivisions == 1:
+        samples = np.column_stack([xs, ys]) * _pixel_scale(photo, field)
+        weights = weights[ys, xs]
+        probability = strength[ys, xs]
+    else:
+        # Refine only ink cells, so a sparse sketch does not need a huge full-page
+        # raster. One sample per subcell stays unique at image boundaries.
+        offsets = (np.arange(subdivisions) + .5) / subdivisions
+        x0, x1 = np.maximum(0, xs - .5), np.minimum(field.shape[1] - 1, xs + .5)
+        y0, y1 = np.maximum(0, ys - .5), np.minimum(field.shape[0] - 1, ys + .5)
+        sx = x0[:, None] + (x1 - x0)[:, None] * offsets
+        sy = y0[:, None] + (y1 - y0)[:, None] * offsets
+        sample_x = np.broadcast_to(sx[:, None, :], (len(xs), subdivisions, subdivisions)).ravel().copy()
+        sample_y = np.broadcast_to(sy[:, :, None], (len(xs), subdivisions, subdivisions)).ravel().copy()
+        # Stratified jitter prevents dense dots from locking onto a regular
+        # integration grid. Each sample remains inside its own subcell.
+        sample_x += rng.uniform(-.45, .45, len(sample_x)) * np.repeat(x1 - x0, subdivisions ** 2) / subdivisions
+        sample_y += rng.uniform(-.45, .45, len(sample_y)) * np.repeat(y1 - y0, subdivisions ** 2) / subdivisions
+        probability = map_coordinates(strength, [sample_y, sample_x], order=1, mode="nearest")
+        # Boundary cells cover half the width of interior cells. Include that
+        # area when integrating weighted centroids, not just their sample count.
+        area = np.repeat((x1 - x0) * (y1 - y0), subdivisions ** 2)
+        weights = probability ** 2 * area
+        probability *= area
+        samples = np.column_stack([sample_x, sample_y]) * _pixel_scale(photo, field)
     probability /= probability.sum()
     count = min(int(n_points), len(samples))
-    rng = np.random.default_rng(int(seed))
     centers = samples[rng.choice(len(samples), size=count, replace=False, p=probability)].copy()
     for _ in range(int(iterations)):
         # A nearest-neighbour query gives raster Voronoi labels without a
@@ -902,6 +1255,49 @@ def voronoi_stipple(photo, n_points=2500, iterations=15, gamma=1.0, blur=1.0,
     order = np.lexsort((np.where(rows % 2, -centers[:, 0], centers[:, 0]), rows))
     return Drawing([center[None, :] for center in centers[order]], photo.W, photo.H,
                    name=f"{photo.name}_voronoi")
+
+
+def mosaic(photo, spacing=16, gap=15, gamma=1.0, blur=1.0, threshold=0.03,
+           min_size=0.5, property="darkness", downsample=2):
+    """Closed square tiles whose side lengths follow the photo's tones.
+
+    Spacing and minimum tile size are working-photo pixels. Gap is the percent
+    of spacing left between full-size tiles; gamma < 1 enlarges midtone tiles.
+    The centered square grid fits inside the photo, including small images.
+    Tones are sampled at tile centers, with blur in downsampled pixels. Each
+    tile carries its center as source coordinates so color layers keep the
+    entire outline in one ink. Tiles are outlines, with no solid fill.
+    """
+    values = (spacing, gap, gamma, blur, threshold, min_size, downsample)
+    if (not np.isfinite(values).all() or spacing <= 0 or not 0 <= gap < 100
+            or gamma <= 0 or blur < 0 or not 0 <= threshold < 1
+            or min_size < 0 or downsample <= 0):
+        raise ValueError("Use positive spacing/gamma/downsample, gap in [0, 100), "
+                         "threshold in [0, 1), and nonnegative blur/min_size.")
+    counts = np.maximum(1, np.floor(np.array([photo.W, photo.H]) / spacing))
+    if not np.isfinite(counts).all() or np.prod(counts) > 250_000:
+        raise ValueError("This creates over 250,000 possible tiles. Increase Tile spacing.")
+    nx, ny = map(int, counts)
+    field = _property_map(photo, property, blur, downsample)
+    pixel_scale = _pixel_scale(photo, field)
+    xs = (np.arange(nx) - (nx - 1) / 2) * spacing + photo.W / 2
+    ys = (np.arange(ny) - (ny - 1) / 2) * spacing + photo.H / 2
+    max_size = min(spacing, photo.W, photo.H) * (1 - gap / 100)
+    corners = np.array([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5], [-.5, -.5]])
+    paths, sources = [], []
+    for row, y in enumerate(ys):
+        # Alternate direction between rows to reduce pen-up travel.
+        centers = np.column_stack([xs if row % 2 == 0 else xs[::-1], np.full(nx, y)])
+        samples = map_coordinates(field, (centers / pixel_scale)[:, ::-1].T,
+                                  order=1, mode="nearest")
+        strengths = np.clip((samples - threshold) / (1 - threshold), 0, 1)
+        sizes = max_size * strengths ** gamma
+        for center, size in zip(centers, sizes):
+            if size <= 0 or size < min_size:
+                continue
+            paths.append(center + size * corners)
+            sources.append(np.repeat(center[None, :], len(corners), axis=0))
+    return Drawing(paths, photo.W, photo.H, f"{photo.name}_mosaic", source_paths=sources)
 
 
 def circle_halftone(photo, spacing=12, radius_scale=0.45, gamma=1.0, blur=1.0,

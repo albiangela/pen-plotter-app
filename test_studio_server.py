@@ -75,6 +75,134 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(self.studio.worker.is_alive())
         return self.studio.state()
 
+    def reference_origin(self):
+        self.studio.position(dict(machine=dict(model='A3'), at_home=True), reference=True)
+
+    def move_origin(self, x, y):
+        position = self.studio.positions['fake-usb']
+        machine = dict(model=position['model'], distance_scale=position['distance_scale'],
+                       origin_x_mm=position['x_mm'], origin_y_mm=position['y_mm'])
+        data = dict(machine=machine, x_mm=x, y_mm=y, revision=position['revision'])
+        self.studio.position(data)
+        self.finish()
+        return data
+
+    def offset_plan(self, count=2):
+        data = plan(count)
+        position = self.studio.positions['fake-usb']
+        data['machine'].update(model='A3', origin_x_mm=position['x_mm'], origin_y_mm=position['y_mm'])
+        return data
+
+    def test_position_reference_is_motionless_and_moves_use_absolute_targets(self):
+        with self.assertRaises(RuntimeError):
+            self.studio.position(dict(machine=dict(model='A3'), x_mm=20, y_mm=10))
+        self.reference_origin()
+        self.assertEqual(self.factory.drivers, [])
+        original_request = self.move_origin(20, 10)
+        self.assertEqual([(d.options.manual_cmd, d.options.dist) for d in self.factory.drivers],
+                         [('raise_pen', 0), ('walk_mmx', 20), ('walk_mmy', 10)])
+        self.move_origin(20, 10)
+        self.assertEqual(len(self.factory.drivers), 3)
+        with self.assertRaises(RuntimeError):
+            self.studio.position(original_request)
+        self.move_origin(0, 0)
+        self.assertEqual([(d.options.manual_cmd, d.options.dist) for d in self.factory.drivers[-3:]],
+                         [('raise_pen', 0), ('walk_mmx', -20), ('walk_mmy', -10)])
+        self.assertTrue(self.studio.positions['fake-usb']['known'])
+
+    def test_offset_is_frozen_across_passes_resume_and_saved_artwork(self):
+        self.reference_origin()
+        self.move_origin(20, 10)
+        data = self.offset_plan()
+        before = len(self.factory.drivers)
+        self.studio.prepare(data)
+        identifier = self.studio.current['id']
+        self.assertEqual(len(self.factory.drivers), before)
+        self.assertEqual(self.studio.artwork(identifier)['machine']['origin_x_mm'], 20)
+        for action in (lambda: self.move_origin(10, 5), self.reference_origin):
+            with self.assertRaises(RuntimeError):
+                action()
+        self.factory.code = 103
+        self.studio.run_pass(identifier, pass_index=0)
+        self.assertEqual(self.finish()['current']['status'], 'paused')
+        self.assertFalse(self.studio.positions['fake-usb']['known'])
+        self.factory.code = 0
+        self.studio.run_pass(identifier, 'home', pass_index=0)
+        self.finish()
+        self.assertTrue(self.studio.positions['fake-usb']['known'])
+        self.assertEqual(self.studio.positions['fake-usb']['x_mm'], 20)
+        self.studio.run_pass(identifier, 'resume', pass_index=0)
+        self.finish()
+        self.studio.run_pass(identifier, pass_index=1)
+        self.assertEqual(self.finish()['current']['status'], 'completed')
+        self.assertEqual(self.studio.positions['fake-usb']['x_mm'], 20)
+        self.assertTrue(all(d.options.mode != 'manual' for d in self.factory.drivers[before:]))
+        self.assertAlmostEqual(self.factory.drivers[-1].params.x_travel_V3A3, 16.93 - 20 / 25.4)
+
+    def test_partial_move_failure_marks_reference_unknown_and_stops_next_command(self):
+        self.reference_origin()
+        old_factory = self.studio.jobs.factory
+        def fail_second_axis():
+            driver = old_factory()
+            if len(self.factory.drivers) == 2:
+                driver.errors.code = 104
+            return driver
+        self.studio.jobs.factory = fail_second_axis
+        self.move_origin(20, 10)
+        self.assertEqual(len(self.factory.drivers), 2)
+        self.assertFalse(self.studio.positions['fake-usb']['known'])
+        self.assertIn('positioning stopped', self.studio.state()['error'])
+        with self.assertRaises(RuntimeError):
+            self.move_origin(0, 0)
+        with self.assertRaises(RuntimeError):
+            self.studio.prepare(self.offset_plan(1))
+        before = len(self.factory.drivers)
+        self.reference_origin()
+        self.assertEqual(len(self.factory.drivers), before)
+        self.assertTrue(self.studio.positions['fake-usb']['known'])
+
+    def test_offset_survives_reload_but_idle_restart_requires_a_new_reference(self):
+        self.reference_origin()
+        self.move_origin(20, 10)
+        self.assertEqual(self.studio.state()['positions']['fake-usb']['x_mm'], 20)
+        restarted = Studio(self.studio.directory, self.factory, fake_devices)
+        self.assertFalse(restarted.positions['fake-usb']['known'])
+        self.assertEqual(restarted.positions['fake-usb']['x_mm'], 20)
+        with self.assertRaises(RuntimeError):
+            restarted.prepare(self.offset_plan(1))
+        self.studio = restarted
+        self.reference_origin()
+        self.move_origin(20, 10)
+        self.studio.prepare(self.offset_plan(1))
+        restarted = Studio(self.studio.directory, self.factory, fake_devices)
+        self.assertTrue(restarted.positions['fake-usb']['known'])
+        self.assertEqual(restarted.current['machine']['origin_x_mm'], 20)
+
+    def test_position_limits_unknown_device_and_calibration_mismatch_precede_motion(self):
+        self.reference_origin()
+        for target in ((430, 0), (0, 297), (-1, 0), (0, None)):
+            with self.assertRaises(ValueError):
+                self.move_origin(*target)
+        self.assertEqual(self.factory.drivers, [])
+        self.assertTrue(self.studio.positions['fake-usb']['known'])
+        self.move_origin(20, 10)
+        with self.assertRaises(RuntimeError):
+            self.studio.calibrate(dict(machine=dict(model='A3', distance_scale=1.25)))
+        mismatch = self.offset_plan(1)
+        mismatch['machine']['origin_x_mm'] = 0
+        with self.assertRaises(RuntimeError):
+            self.studio.prepare(mismatch)
+        overflow = self.offset_plan(1)
+        overflow['machine']['origin_x_mm'] = 140
+        with self.assertRaises(ValueError):
+            self.studio.prepare(overflow)
+        self.studio.devices = lambda: dict(driver=True, ports=[])
+        self.assertFalse(self.studio.state()['positions']['fake-usb']['known'])
+        before = len(self.factory.drivers)
+        with self.assertRaises(RuntimeError):
+            self.move_origin(0, 0)
+        self.assertEqual(len(self.factory.drivers), before)
+
     def test_prepare_is_motionless_and_each_color_requires_a_separate_start(self):
         data = plan()
         self.studio.prepare(data)
@@ -356,6 +484,12 @@ class HTTPTests(unittest.TestCase):
         valid = {'Origin':self.origin,'Content-Type':'application/json','X-Photo-Ink-Token':token}
         for bad in ({}, {**valid,'Origin':'https://attacker.test'}, {**valid,'X-Photo-Ink-Token':'wrong'}, {**valid,'Content-Type':'text/plain'}):
             self.assertEqual(self.request('POST','/api/prepare',json.dumps(plan()),bad)[0],403)
+        self.assertEqual(self.factory.drivers, [])
+        for endpoint in ('/api/position', '/api/position-zero'):
+            for bad in ({}, {**valid, 'Origin': 'https://attacker.test'}, {**valid, 'X-Photo-Ink-Token': 'wrong'}):
+                self.assertEqual(self.request('POST', endpoint, '{}', bad)[0], 403)
+        self.assertEqual(self.request('POST', '/api/position-zero', '{}', valid)[0], 400)
+        self.assertEqual(self.request('POST', '/api/position-zero', json.dumps(dict(at_home=True)), valid)[0], 200)
         self.assertEqual(self.factory.drivers, [])
         self.assertEqual(self.request('POST','/api/prepare',json.dumps(plan()),valid)[0],200)
         self.assertEqual(self.factory.drivers, [])  # Sending a plan is not starting it.
