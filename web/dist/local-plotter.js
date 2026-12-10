@@ -27,7 +27,7 @@ export function combinePassSvgs(svgs) {
   return new XMLSerializer().serializeToString(root);
 }
 
-export function setupLocalPlotter({getDrawing,setStage}) {
+export function setupLocalPlotter({getDrawing,setStage,onPreview=()=>{}}) {
   let state, token, sending=false, guide, textDrawing, selectionDrawing, imported, importedPreview, timer, error='', connectionError='', calibrationKey=null, distanceKey=null, positionKey=null;
   let pageSvg, pageDimensions;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
@@ -102,7 +102,15 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     if (!drawing) throw new Error('Update the drawing before sending it.');
     return {title:drawing.title,machine:machine(),passes:drawing.plan.passes.map(p=>({name:p.name,color:p.color,svg:splitPenSvg(drawing.svg,p.name)}))};
   }
+  function syncPreview() {
+    // The main page preview shows the ticked layers while an imported SVG is the drawing to send.
+    if ($('local-source').value!=='imported' || !imported) {onPreview(null);return;}
+    const passes=importedPasses();
+    onPreview({url:importedPreview,title:imported.title,width:imported.width,height:imported.height,
+      passes:passes.map(({name,color,marks})=>({name,color,marks}))});
+  }
   function paint() {
+    syncPreview();
     const job=state?.current, busy=sending || state?.busy, active=job && activeStates.includes(job.status);
     const alignment=$('local-source').value==='selection' ? selectionDrawing?.machine : null;
     const usb=Boolean(state?.driver && state.ports.length);
@@ -217,6 +225,20 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-swap-pen').disabled=Boolean(busy || active);
     $('local-estimate').disabled=Boolean(!state?.driver || busy || active || unsavedScale || pendingOffset || pageOverflow || !readySource());
     $('local-send').disabled=Boolean(!usb || busy || active || unsavedScale || positionInvalid || pendingOffset || alignmentMismatch || pageOverflow || !readySource());
+    // Say why Send is unavailable next to the button, instead of only in sections further up.
+    const source=$('local-source').value, count=importedPasses().length;
+    const blocked=!local || !state ? '' : !state.driver ? 'Send is unavailable: install the AxiDraw driver.'
+      : !usb ? 'Send is unavailable: connect the AxiDraw by USB and switch it on.'
+      : busy || active ? ''
+      : !readySource() ? (source==='imported' ? (count>4 ? 'Send is unavailable: untick layers until at most four are ticked.' : 'Send is unavailable: tick at least one layer.')
+        : source==='drawing' ? 'Send is unavailable: there is no up-to-date drawing. Update the drawing, or choose another drawing to send.'
+        : 'Send is unavailable: prepare this drawing again, then use it in the local plotter.')
+      : unsavedScale ? 'Send is unavailable: save the distance calibration, or set it back to the saved value.'
+      : positionInvalid ? 'Send is unavailable: put the carriage at machine home and click “Carriage is at home — set zero” under Drawing starting point.'
+      : pendingOffset ? 'Send is unavailable: the starting X/Y you entered is not applied. Click Move pen to offset, or enter the applied values again.'
+      : alignmentMismatch ? 'Send is unavailable: move to the saved drawing’s starting offset first.'
+      : pageOverflow ? 'Send is unavailable: the page does not fit the machine at this starting offset. Check the AxiDraw model, or reduce the offset.' : '';
+    $('local-blocked').textContent=blocked;$('local-blocked').hidden=!blocked;
     $('local-raise').disabled=$('local-lower').disabled=Boolean(!usb || busy || active);
     $('placement-send').disabled=Boolean(!usb || busy || active);
     $('text-send').disabled=Boolean(!usb || busy || active || $('text-send').dataset.valid!=='true');
@@ -333,7 +355,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
       check.type='checkbox';check.checked=pass.include;check.setAttribute('aria-label',`Plot layer ${pass.name}`);
       check.addEventListener('change',()=>{pass.include=check.checked;renderPreview();paint();});
       color.type='color';color.value=pass.color;color.title='Pen color shown when the studio asks you to change pens';
-      color.addEventListener('input',()=>{pass.color=color.value;});
+      color.addEventListener('input',()=>{pass.color=color.value;syncPreview();});
       const name=document.createElement('strong'), detail=document.createElement('small');
       name.textContent=`${index+1}. ${pass.name}`;detail.textContent=`${pass.marks.toLocaleString()} ${pass.marks===1 ? 'path' : 'paths'}`;
       text.append(name,detail);label.append(check,text);item.append(label,color);list.append(item);
@@ -345,8 +367,6 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     if (importedPreview) URL.revokeObjectURL(importedPreview);
     const passes=importedPasses();
     importedPreview=passes.length ? URL.createObjectURL(new Blob([combinePassSvgs(passes.map(pass=>pass.svg))],{type:'image/svg+xml'})) : null;
-    $('local-imported-preview').hidden=!importedPreview;
-    if (importedPreview) $('local-imported-preview').src=importedPreview;
   }
   return {drawingChanged:paint,useImported(drawing){
     imported={...drawing,passes:drawing.passes.map((pass,index)=>({...pass,include:index<4}))};

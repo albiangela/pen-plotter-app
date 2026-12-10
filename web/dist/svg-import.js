@@ -132,11 +132,12 @@ function parseColor(value) {
   return text==='black' ? '#000000' : null;
 }
 
-function paint(value) {
+function paint(value, key) {
   if(value==null || value==='inherit')return null;
   if(value==='transparent')return 'none';
-  // Plotters draw geometry, not gradients or patterns: show those in a neutral ink.
-  return paintPattern.test(value) && value!=='currentColor' ? value : '#000000';
+  // Plotters draw outlines, not gradients or patterns: leave such fills empty, and draw such strokes in neutral ink.
+  if(!paintPattern.test(value) || value==='currentColor')return key==='fill' && /^url\(/i.test(value) ? 'none' : '#000000';
+  return value;
 }
 
 function readViewBox(text) {
@@ -227,7 +228,7 @@ export function importSvg(text, fileName='Imported SVG') {
   function applyPaint(copy, style) {
     for(const key of PAINT) {
       if(!(key in style))continue;
-      const value=['fill','stroke'].includes(key) ? paint(style[key]) : style[key].replace(/[^\w.%+-]/g,'');
+      const value=['fill','stroke'].includes(key) ? paint(style[key],key) : style[key].replace(/[^\w.%+-]/g,'');
       if(value)copy.setAttribute(key,value);
     }
   }

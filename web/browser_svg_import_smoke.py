@@ -98,7 +98,7 @@ async def main():
                     red=ET.fromstring(result['passes'][1]['svg'])
                     assert red.attrib['width']=='210mm' and red.attrib['viewBox']=='0 0 210 297'
                     assert red.find('s:g',NS).get('transform')=='translate(5,5)'
-                    assert red.find('.//s:rect',NS).get('stroke')=='#ff0000' and red.find('.//s:rect',NS).get('fill')=='#000000'
+                    assert red.find('.//s:rect',NS).get('stroke')=='#ff0000' and red.find('.//s:rect',NS).get('fill')=='none'
                     assert not red.findall('.//s:path',NS) and not red.findall('.//s:line',NS)
                     for p in result['passes']:validate_svg(p['svg'],Machine(model='A4'))
 
@@ -147,6 +147,15 @@ async def main():
                     assert await page.locator('#local-source').input_value()=='imported'
                     assert await page.locator('#local-imported-passes li').count()==2
                     assert '2 pen passes ticked' in await page.locator('#local-imported-note').text_content()
+                    assert await page.locator('#imported-image').is_visible()
+                    assert 'Imported SVG · 210.0 × 297.0 mm' in await page.locator('#page-dimensions').text_content()
+                    assert await page.locator('#layer-legend span').all_text_contents()==['Black outline · 2','Red fill · 2']
+                    await page.screenshot(path=str(artifacts/'imported-page.png'))
+                    await page.locator('.workflow [data-stage="source"]').click()
+                    assert not await page.locator('#imported-image').is_visible()
+                    assert 'Imported' not in await page.locator('#page-dimensions').text_content()
+                    await page.locator('.workflow [data-stage="plot"]').click()
+                    assert await page.locator('#imported-image').is_visible()
                     await page.locator('#local-imported').scroll_into_view_if_needed()
                     await page.locator('#local-imported').screenshot(path=str(artifacts/'imported-panel.png'))
                     await page.locator('#local-imported-passes input[type=checkbox]').nth(0).uncheck()

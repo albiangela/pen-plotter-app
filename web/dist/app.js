@@ -33,7 +33,7 @@ let pointSize = .45, penSize = .3;
 let worker, ready = false, busy = false, exporting = false, pending = false;
 let sequence = 0, revision = 0, renderedRevision = -1, active, lastResult;
 let imageBuffer, sourceVersion = 0, sentSourceVersion = -1, sourceName = 'photo';
-let sourceURL, resultURL, pinnedURL, renderTimer, toastTimer, currentView = 'drawing';
+let sourceURL, resultURL, pinnedURL, renderTimer, toastTimer, currentView = 'drawing', importedView = null, savedCaption = null;
 let localPlotter;
 
 function setStage(stage) {
@@ -44,6 +44,7 @@ function setStage(stage) {
     button.setAttribute('aria-pressed', String(selected));
   }
   for (const panel of document.querySelectorAll('[data-panels]')) panel.hidden = !panel.dataset.panels.split(' ').includes(stage);
+  showImportedPreview();
   $('inspector-title').textContent = {source:'Photo & page', generate:'Drawing & pens', plot:'Plot & export'}[stage];
   $('workflow-note').textContent = {source:'Choose a photo and set up your page.', generate:'Find a style, then refine your marks.', plot:'Review each pen pass before it reaches paper.'}[stage];
   setZoom();
@@ -170,6 +171,7 @@ function showResult(result) {
   badge(result.marks ? 'Your drawing' : 'No marks');
   status(result.marks ? `Ready in ${result.seconds.toFixed(1)}s · ${result.working_dimensions.join(' × ')} working pixels · Your photo stays on this device.` : active.settings.method==='bitmap' ? 'No ink at these settings. Raise Brightness cutoff or reduce Speckles.' : 'No marks at these settings. Enable a color layer, lower the cutoff, or try a different image property.');
   setDownloads(result.marks > 0);
+  if(savedCaption){savedCaption=null;showImportedPreview();}
 }
 function startEngine() {
   if (worker) worker.terminate();
@@ -382,22 +384,53 @@ function setZoom() {
   const stage = $('preview-stage'), zoom = Number($('zoom').value);
   const padding = window.innerWidth <= 760 ? 44 : 64;
   const width = Math.max(160, stage.clientWidth - padding), height = Math.max(140, stage.clientHeight - padding);
-  const ratio = lastResult ? lastResult.width_mm / lastResult.height_mm : 297 / 210;
+  const ratio = importedActive() ? importedView.width / importedView.height : lastResult ? lastResult.width_mm / lastResult.height_mm : 297 / 210;
   const pageWidth = Math.min(width, height * ratio) * zoom;
   $('paper-preview').style.width = pageWidth + 'px';
   $('page-wrap').style.width = Math.max(width, pageWidth) + 'px';
   $('page-wrap').style.minHeight = Math.max(height, pageWidth / ratio) + 'px';
   if($('zoom').value==='1') {$('preview-stage').scrollLeft=0;$('preview-stage').scrollTop=0;}
 }
+const importedActive=()=>Boolean(importedView && document.body.dataset.stage==='plot');
+// Show an imported SVG on the page preview in Plot & export, then restore the photo drawing's captions.
+function showImportedPreview(view=importedView) {
+  if(!view && !importedView && !savedCaption)return;
+  importedView=view;
+  const active=importedActive(), ids=['page-dimensions','drawing-stats','canvas-label'];
+  if(active && !savedCaption)savedCaption={text:ids.map(id=>$(id).textContent),legend:[...$('layer-legend').childNodes],aspect:$('paper-preview').style.aspectRatio};
+  if(active) {
+    const paths=importedView.passes.reduce((sum,pass)=>sum+pass.marks,0);
+    if(importedView.url && $('imported-image').getAttribute('src')!==importedView.url)$('imported-image').src=importedView.url;
+    $('imported-image').alt=`Imported SVG: ${importedView.title}`;
+    $('paper-preview').style.aspectRatio=`${importedView.width}/${importedView.height}`;
+    $('page-dimensions').textContent=`Imported SVG · ${importedView.width.toFixed(1)} × ${importedView.height.toFixed(1)} mm`;
+    $('canvas-label').textContent=`IMPORTED SVG / ${importedView.title.toUpperCase()}`;
+    $('drawing-stats').textContent=`${paths.toLocaleString()} paths · ${importedView.passes.length} pen ${importedView.passes.length===1 ? 'pass' : 'passes'}`;
+    $('layer-legend').replaceChildren(...importedView.passes.map(pass=>{
+      const item=document.createElement('span'), swatch=document.createElement('i');
+      swatch.style.background=pass.color;item.append(swatch,document.createTextNode(`${pass.name} · ${pass.marks.toLocaleString()}`));return item;
+    }));
+  } else if(savedCaption) {
+    ids.forEach((id,index)=>{$(id).textContent=savedCaption.text[index];});
+    $('layer-legend').replaceChildren(...savedCaption.legend);$('paper-preview').style.aspectRatio=savedCaption.aspect;savedCaption=null;
+  }
+  setView(currentView);
+  setZoom();
+}
 function setView(view) {
   currentView=view;$('drawing-image').hidden=view!=='drawing'||!resultURL;$('photo-image').hidden=view!=='photo'||!sourceURL;
   $('empty-preview').hidden=Boolean(view==='drawing'?resultURL:sourceURL);
   $('empty-preview').textContent=imageBuffer?'Update the drawing to see your preview.':'Choose a photo to begin.';
+  $('imported-image').hidden=!importedActive() || !importedView.url;
+  if(importedActive()) {
+    $('drawing-image').hidden=$('photo-image').hidden=true;
+    $('empty-preview').hidden=Boolean(importedView.url);$('empty-preview').textContent='Tick a layer to preview it.';
+  }
   for(const [id,key] of [['drawing-tab','drawing'],['photo-tab','photo']]){$(id).classList.toggle('selected',view===key);$(id).setAttribute('aria-pressed',String(view===key));}
 }
 function setupEvents() {
   const getDrawing=()=>lastResult && renderedRevision===revision && lastResult.marks>0 && !busy ? {title:downloadStem(),svg:lastResult.svg,plan:lastResult.plot_plan} : null;
-  localPlotter=setupLocalPlotter({setStage,getDrawing});
+  localPlotter=setupLocalPlotter({setStage,getDrawing,onPreview:showImportedPreview});
   setupLineSelector({getDrawing,getSavedJob:()=>localPlotter.getSavedJob(),onUse:drawing=>localPlotter.useSelection(drawing),onChange:()=>localPlotter.selectionChanged(),download});
   setupPaperGuides(download,(svg,model)=>localPlotter.useGuide(svg,model));
   setupTextWriter({download,onSend:drawing=>localPlotter.useText(drawing),onChange:changed=>changed ? localPlotter.textChanged() : localPlotter.drawingChanged()});
