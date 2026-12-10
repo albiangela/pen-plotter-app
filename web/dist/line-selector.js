@@ -1,6 +1,7 @@
 /* Select whole vector marks, preserving page size and applying optional offsets. */
 import {applySelection,boxHits,brushHits} from './selection-geometry.js';
 import {offsetFits,offsetLabel,offsetVector} from './selection-offset.js';
+import {importSvg,MAX_LAYERS} from './svg-import.js';
 const NS='http://www.w3.org/2000/svg';
 const shapes='path,polyline,polygon,line,circle,ellipse,rect';
 const tags=new Set(['svg','g','title','desc',...shapes.split(',')]);
@@ -56,7 +57,7 @@ function inherited(node, attribute, fallback) {
 }
 
 export function combineDrawings(svgs) {
-  if(!Array.isArray(svgs) || !svgs.length || svgs.length>4)throw new Error('Load between one and four pen passes.');
+  if(!Array.isArray(svgs) || !svgs.length || svgs.length>MAX_LAYERS)throw new Error(`Load between one and ${MAX_LAYERS} pen passes.`);
   const drawings=svgs.map(parseDrawing),first=drawings[0];
   const pageAttributes=new Set(['width','height','viewBox','preserveAspectRatio']);
   const root=document.createElementNS(NS,'svg');
@@ -435,7 +436,13 @@ export function setupLineSelector({getDrawing,getSavedJob,onUse,onChange,downloa
     try {
       if(!file)return;
       if(file.size>32*1024*1024)throw new Error('Use an SVG smaller than 32 MB.');
-      const svg=await file.text();if(ticket===request)load({title:file.name,passes:[{name:'Imported lines',svg}]});
+      const svg=await file.text();
+      if(ticket!==request)return;
+      // Layers (Inkscape, Illustrator, Photo / Ink color exports…) become separate pen passes.
+      let passes;
+      try {passes=importSvg(svg,file.name).passes;}
+      catch(error) {try {parseDrawing(svg);passes=[{name:'Imported lines',svg}];} catch {throw error;}}
+      load({title:file.name,passes});
     } catch(error) {report(error.message);}
     $('selection-file').value='';
   });

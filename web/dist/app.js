@@ -2,6 +2,7 @@ import {setupPaperGuides} from './paper-guides.js';
 import {setupLocalPlotter,splitPenSvg} from './local-plotter.js';
 import {setupTextWriter} from './text-writer.js';
 import {setupLineSelector} from './line-selector.js';
+import {importSvg} from './svg-import.js';
 const $ = id => document.getElementById(id);
 const meta = {
   bitmap: {name:'Trace bitmap', tip:'Brightness cutoff · Potrace. Turn the original black ink into filled shapes with smooth curves, as in Inkscape. Raise the cutoff to include lighter pixels. Set Speckles to 0 to keep tiny marks. Choose Pen paths to see the boundaries the pen will draw.', icon:'<path d="M3 19C3 8 8 3 12 6s-6 10-1 12 8-4 10-12Z" fill="currentColor"/>'},
@@ -406,6 +407,17 @@ function setupEvents() {
   $('render').addEventListener('click',runRender);$('retry').addEventListener('click',startEngine);
   $('auto-update').addEventListener('change',()=>{if($('auto-update').checked && renderedRevision!==revision)scheduleRender();});
   $('trace-preserve').addEventListener('change',()=>{extras.trace.preserve=$('trace-preserve').checked;traceControls();specialControls();renderParameters();updatePreset();markDirty();});
+  $('svg-open').hidden=!document.querySelector('meta[name="photo-ink-local"]');
+  $('svg-input').addEventListener('change',async event=>{
+    const file=event.target.files?.[0];event.target.value='';
+    if(!file)return;
+    try {
+      if(file.size>32*1024*1024)throw new Error('Use an SVG smaller than 32 MB.');
+      const drawing=importSvg(await file.text(),file.name);
+      localPlotter.useImported(drawing);
+      toast(`${file.name}: ${drawing.passes.length} pen ${drawing.passes.length===1 ? 'pass' : 'passes'} ready in Plot & export.`);
+    } catch(error) {status(`Could not open ${file.name}: ${error.message}`,false,true);toast(error.message);}
+  });
   $('photo-input').addEventListener('change',async event=>{const file=event.target.files?.[0];if(file){try{await setImage(file,file.name);}catch(error){status(error.message,false,true);}}event.target.value='';});
   const upload=$('upload-zone');
   for(const name of ['dragenter','dragover'])upload.addEventListener(name,event=>{event.preventDefault();upload.classList.add('dragging');});

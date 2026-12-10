@@ -12,8 +12,23 @@ export function splitPenSvg(svg, name) {
   return new XMLSerializer().serializeToString(doc);
 }
 
+/** Overlay pen-pass SVGs that share one page, for a preview image. */
+export function combinePassSvgs(svgs) {
+  const parser=new DOMParser(), page=['width','height','viewBox','preserveAspectRatio'];
+  const docs=svgs.map(svg=>parser.parseFromString(svg,'image/svg+xml').documentElement);
+  const root=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const name of page)if(docs[0]?.hasAttribute(name))root.setAttribute(name,docs[0].getAttribute(name));
+  for(const doc of docs) {
+    const group=document.createElementNS('http://www.w3.org/2000/svg','g');
+    for(const attr of doc.attributes)if(!page.includes(attr.name) && !attr.name.startsWith('xmlns'))group.setAttribute(attr.name,attr.value);
+    group.append(...[...doc.childNodes].map(node=>document.importNode(node,true)));
+    root.append(group);
+  }
+  return new XMLSerializer().serializeToString(root);
+}
+
 export function setupLocalPlotter({getDrawing,setStage}) {
-  let state, token, sending=false, guide, textDrawing, selectionDrawing, timer, error='', connectionError='', calibrationKey=null, distanceKey=null, positionKey=null;
+  let state, token, sending=false, guide, textDrawing, selectionDrawing, imported, importedPreview, timer, error='', connectionError='', calibrationKey=null, distanceKey=null, positionKey=null;
   let pageSvg, pageDimensions;
   const local = Boolean(document.querySelector('meta[name="photo-ink-local"]'));
   $('local-setup').hidden = local;
@@ -58,12 +73,20 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-pen-up').value=up;$('local-pen-down').value=down;
     $('local-pen-note').textContent=saved ? `Remembered positions: up ${up}%, down ${down}%. Changing or swapping settings does not move the pen.` : 'If the buttons move in the opposite direction, swap the two positions, then click Raise pen to test. Swapping settings does not move the pen.';
   }
+  const importedPasses=()=>imported ? imported.passes.filter(pass=>pass.include) : [];
   function readySource() {
+    if ($('local-source').value === 'imported') return importedPasses().length>=1 && importedPasses().length<=4;
     if ($('local-source').value === 'selection') return Boolean(selectionDrawing);
     if ($('local-source').value === 'text') return Boolean(textDrawing);
     return $('local-source').value === 'test' || ($('local-source').value === 'guide' ? Boolean(guide) : Boolean(getDrawing()));
   }
   function payload() {
+    if ($('local-source').value === 'imported') {
+      const passes=importedPasses();
+      if (!passes.length) throw new Error('Tick at least one layer of the imported SVG.');
+      if (passes.length>4) throw new Error('One job plots up to four pens. Untick layers and send the rest as a second job.');
+      return {title:imported.title,machine:machine(),passes:passes.map(({name,color,svg})=>({name,color,svg}))};
+    }
     if ($('local-source').value === 'selection') {
       if (!selectionDrawing) throw new Error('Open Select lines and use the updated selection in the local plotter.');
       const original=selectionDrawing.machine;
@@ -87,6 +110,14 @@ export function setupLocalPlotter({getDrawing,setStage}) {
     $('local-text-note').hidden=$('local-source').value!=='text';
     $('local-text-note').textContent=textDrawing ? textDrawing.summary : 'Text settings changed. Open Write text and click Use in local plotter again.';
     $('local-selection-note').hidden=$('local-source').value!=='selection';
+    $('local-imported').hidden=$('local-source').value!=='imported' || !imported;
+    if (imported) {
+      const count=importedPasses().length, how={layers:'layers',groups:'top-level groups',colors:'stroke colors',single:'a single layer'}[imported.mode];
+      $('local-imported-note').textContent=`${imported.title} · ${imported.width.toFixed(1)} × ${imported.height.toFixed(1)} mm · pen passes from ${how}. `+
+        (count>4 ? `${count} layers ticked: one job plots up to four pens. Untick some and send them as a second job with the paper kept in place.` :
+        count ? `${count} pen ${count===1 ? 'pass' : 'passes'} ticked, plotted in this order. The studio waits for you to load each pen.` : 'Tick at least one layer to plot.');
+      $('local-imported-note').classList.toggle('local-error',count>4);
+    }
     $('local-selection-note').textContent=selectionDrawing ? `${selectionDrawing.summary}. Load the matching pen and keep the paper fixed.` : 'Selection changed. Open Select lines and click Use in local plotter again.';
     $('local-status').textContent = !local ? 'Use the local studio to control an AxiDraw.' : !state ? 'Connecting to the local helper…' : !state.driver ? 'Install the AxiDraw driver to enable plotting.' : usb ? `Local helper ready · ${state.ports.length} USB ${state.ports.length === 1 ? 'device' : 'devices'} detected` : 'Local helper ready · Connect your AxiDraw by USB and power it on.';
     $('local-error').textContent = error || connectionError || state?.error || '';
@@ -162,7 +193,7 @@ export function setupLocalPlotter({getDrawing,setStage}) {
       try {
         const source=$('local-source').value;
         const svg=source==='drawing'?getDrawing().svg:source==='test'?testSvg:
-          ({selection:selectionDrawing,text:textDrawing,guide}[source]).passes[0].svg;
+          ({selection:selectionDrawing,text:textDrawing,guide,imported}[source]).passes[0].svg;
         // A status poll needs page dimensions, not rebuilt SVGs for every color pass.
         if(svg!==pageSvg) {
           const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
@@ -295,7 +326,36 @@ export function setupLocalPlotter({getDrawing,setStage}) {
   for (const id of ['machine-model','local-port','local-speed-down','local-speed-up']) $(id).addEventListener('change',paint);
   paint();
   if (local) refresh();
-  return {drawingChanged:paint,selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(project=true){
+  function renderImported() {
+    const list=$('local-imported-passes');list.replaceChildren();
+    for (const [index,pass] of imported.passes.entries()) {
+      const item=document.createElement('li'), label=document.createElement('label'), check=document.createElement('input'), color=document.createElement('input'), text=document.createElement('div');
+      check.type='checkbox';check.checked=pass.include;check.setAttribute('aria-label',`Plot layer ${pass.name}`);
+      check.addEventListener('change',()=>{pass.include=check.checked;renderPreview();paint();});
+      color.type='color';color.value=pass.color;color.title='Pen color shown when the studio asks you to change pens';
+      color.addEventListener('input',()=>{pass.color=color.value;});
+      const name=document.createElement('strong'), detail=document.createElement('small');
+      name.textContent=`${index+1}. ${pass.name}`;detail.textContent=`${pass.marks.toLocaleString()} ${pass.marks===1 ? 'path' : 'paths'}`;
+      text.append(name,detail);label.append(check,text);item.append(label,color);list.append(item);
+    }
+    $('local-imported-warnings').replaceChildren(...imported.warnings.map(message=>{const item=document.createElement('li');item.textContent=message;return item;}));
+    renderPreview();
+  }
+  function renderPreview() {
+    if (importedPreview) URL.revokeObjectURL(importedPreview);
+    const passes=importedPasses();
+    importedPreview=passes.length ? URL.createObjectURL(new Blob([combinePassSvgs(passes.map(pass=>pass.svg))],{type:'image/svg+xml'})) : null;
+    $('local-imported-preview').hidden=!importedPreview;
+    if (importedPreview) $('local-imported-preview').src=importedPreview;
+  }
+  return {drawingChanged:paint,useImported(drawing){
+    imported={...drawing,passes:drawing.passes.map((pass,index)=>({...pass,include:index<4}))};
+    if (drawing.passes.length>4) imported.warnings=[...drawing.warnings,`Only the first four layers are ticked. Plot the others as a second job.`];
+    renderImported();
+    $('local-source').querySelector('[value="imported"]').hidden=false;
+    $('local-source').value='imported';$('local-test-note').hidden=true;
+    setStage('plot');paint();$('local-panel').scrollIntoView({block:'start'});
+  },selectionChanged(){selectionDrawing=null;paint();},async getSavedJob(project=true){
     if (!local || !token || !state?.current) throw new Error('No saved local job is available. Load the preview or open an exported SVG.');
     const response=await fetch('./api/artwork',{method:'POST',headers:{'Content-Type':'application/json','X-Photo-Ink-Token':token},body:JSON.stringify({id:state.current.id,project})});
     const result=await response.json();
