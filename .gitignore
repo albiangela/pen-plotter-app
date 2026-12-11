@@ -34,3 +34,18 @@ images/
 .plotter-jobs/
 playwright-report/
 test-results/
+
+# Data stays out of the repository: only code is tracked.
+*.gdb/
+*.gpkg
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg
+*.geojson
+*.parquet
+*.nc
+*.zip
+*.7z
+*.tar
